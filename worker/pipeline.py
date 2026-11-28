@@ -54,7 +54,7 @@ def structure(mix_path, log=print):
         subprocess.run(['ffmpeg', '-v', 'error', '-y', '-i', mix_path, '-ac', '1', '-ar', '24000', wav], check=True)
         scp = os.path.join(d, 'in.scp')
         open(scp, 'w').write(wav + chr(10))
-        env = dict(os.environ, PYTHONPATH='../third_party', OMP_NUM_THREADS='1', CUDA_VISIBLE_DEVICES='0')
+        env = dict(os.environ, PYTHONPATH=SF_DIR + ':' + os.path.join(os.path.dirname(SF_DIR), 'third_party'), OMP_NUM_THREADS='1', CUDA_VISIBLE_DEVICES='0')
         r = subprocess.run([SF_PY, 'infer/infer.py', '-i', scp, '-o', d, '--model', 'SongFormer',
                             '--checkpoint', 'SongFormer.safetensors', '--config_path', 'SongFormer.yaml',
                             '-gn', '1', '-tn', '1'], cwd=SF_DIR, env=env, capture_output=True, text=True, timeout=600)
