@@ -37,6 +37,42 @@ def separate(audio, outdir):
     return os.path.join(d, 'vocals.mp3'), os.path.join(d, 'no_vocals.mp3')
 
 
+# ---------------------------------------------------------------- části písně (SongFormer)
+SF_DIR = '/opt/SongFormer/src/SongFormer'
+SF_PY = '/opt/sfenv/bin/python'
+
+
+def structure(mix_path, log=print):
+    """Části písně z nahrávky: [[label, start, end], ...] (intro/verse/pre-chorus/chorus/bridge/inst/outro/silence).
+    Běží jako samostatný proces ve vlastním venv; když něco selže, vrátí None (zbytek výsledku platí)."""
+    if not os.path.exists(SF_PY):
+        return None
+    import tempfile
+    d = tempfile.mkdtemp()
+    try:
+        wav = os.path.join(d, 'mix.wav')
+        subprocess.run(['ffmpeg', '-v', 'error', '-y', '-i', mix_path, '-ac', '1', '-ar', '24000', wav], check=True)
+        scp = os.path.join(d, 'in.scp')
+        open(scp, 'w').write(wav + chr(10))
+        env = dict(os.environ, PYTHONPATH='../third_party', OMP_NUM_THREADS='1', CUDA_VISIBLE_DEVICES='0')
+        r = subprocess.run([SF_PY, 'infer/infer.py', '-i', scp, '-o', d, '--model', 'SongFormer',
+                            '--checkpoint', 'SongFormer.safetensors', '--config_path', 'SongFormer.yaml',
+                            '-gn', '1', '-tn', '1'], cwd=SF_DIR, env=env, capture_output=True, text=True, timeout=600)
+        out = os.path.join(d, 'mix.json')
+        if not os.path.exists(out):
+            log('songformer: bez výsledku ' + (r.stderr or '')[-400:])
+            return None
+        parts = [[x['label'], round(float(x['start']), 2), round(float(x['end']), 2)] for x in json.load(open(out))]
+        log('songformer: ' + ' '.join('%s@%.0f' % (p[0], p[1]) for p in parts))
+        return parts
+    except Exception as e:  # noqa: BLE001
+        log('songformer selhal: %s' % e)
+        return None
+    finally:
+        import shutil
+        shutil.rmtree(d, ignore_errors=True)
+
+
 # ---------------------------------------------------------------- slova
 def norm(w):
     w = unicodedata.normalize('NFD', w.lower())

@@ -10,7 +10,7 @@ output = {"sync": {...}, "stats": {...}}
 """
 import glob, os, shutil, tempfile, time, urllib.request
 import runpod
-from pipeline import separate, compute_sync
+from pipeline import separate, compute_sync, structure
 
 
 def _fix_cuda_libs():
@@ -45,6 +45,15 @@ def handler(job):
         say('demucs hotovo')
         lines = inp['song']['lines']
         sync, stats, _ = compute_sync(lines, vocals, inst, lang=inp.get('lang', 'cs'), log=say, mix_path=audio)
+        try:
+            import torch
+            torch.cuda.empty_cache()
+        except Exception:  # noqa: BLE001
+            pass
+        parts = structure(audio, say)
+        if parts:
+            sync['parts'] = parts
+            stats['parts'] = len(parts)
         up = inp.get('stems_upload') or {}
         if up.get('vocals'):
             _put(up['vocals'], vocals)
