@@ -4,6 +4,8 @@
   2. tónina (Krumhansl-Kessler) → kandidáti: 24 durových/mollových kvintakordů, diatonické s bonusem,
   3. Viterbi po dobách: změna akordu je levnější na 1. době taktu (fáze taktu se odhadne z prvního průchodu),
      akord musí vydržet aspoň 2 doby,
+  (když je nainstalovaný ChordMini – helper/tmp/chordmini + helper/tmp/cm-venv – použije se místo 1.–3. on:
+   transformer BTC, 170 akordů, zjednodušeno na dur / moll / 7, začátky přicvaknuté na doby)
   4. akordy do textu: změna nad slovo, které v tu chvíli zazní (přesný čas jde do sync.lines[].c);
      intro / mezihry / outro bez zpěvu = řádky bez textu (po 4 akordech).
 
@@ -12,6 +14,7 @@ Použití (ruční):  python helper/auto_chords.py <song_id>          → vypí�
 Automaticky to volá fronta (queue_worker.py), když song po časování nemá žádný akord.
 """
 import json
+import os
 import sys
 import time
 from pathlib import Path
@@ -106,11 +109,97 @@ def detect(inst_path, beats, dur):
     events = [(round(float(t), 3), cands[k]) for t, k in ev if k is not None]
     fit = float(np.mean([S[t, k] - bonus[k] for t, k in enumerate(path) if not quiet[t]]))
     return {'key': (root, minor), 'phase': phase, 'events': events, 'fit': round(fit, 3),
-            'ends': [round(float(t), 3) for t, k in ev if k is None]}
+            'ends': [round(float(t), 3) for t, k in ev if k is None], 'engine': 'chroma'}
+
+
+def qual(m):
+    """kvalita akordu do appky: 0/1 (staré) nebo rovnou text ('', 'm', '7')."""
+    return m if isinstance(m, str) else ('m' if m else '')
 
 
 def chord_name(r, m):
-    return NAMES[r] + ('m' if m else '')
+    return NAMES[r] + qual(m)
+
+
+# ---------------------------------------------------------------- ChordMini (BTC model, 170 akordů) – když je nainstalovaný
+CM_DIR = Path(__file__).resolve().parent / 'tmp' / 'chordmini'
+CM_PY = Path(__file__).resolve().parent / 'tmp' / 'cm-venv' / 'Scripts' / 'python.exe'
+CM_ROOTS = {n: i for i, n in enumerate(['C', 'C#', 'D', 'D#', 'E', 'F', 'F#', 'G', 'G#', 'A', 'A#', 'B'])}
+CM_ROOTS.update({'Db': 1, 'Eb': 3, 'Gb': 6, 'Ab': 8, 'Bb': 10, 'Cb': 11, 'Fb': 4, 'E#': 5, 'B#': 0})
+
+
+def chordmini_available():
+    return CM_PY.exists() and (CM_DIR / 'checkpoints' / 'btc_model_best.pth').exists()
+
+
+def cm_label(lab):
+    """'C:maj7' → (0, '') ; 'E:min7' → (4, 'm') ; 'N' → None. Zjednodušeno na harmonický podklad (bez barev)."""
+    if lab in ('N', 'X') or not lab:
+        return None
+    root, _, q = lab.partition(':')
+    q = q.split('/')[0]
+    if root not in CM_ROOTS:
+        return None
+    if q.startswith('min') or q in ('hdim7',):
+        q = 'm'
+    elif q == '7':
+        q = '7'
+    elif q.startswith('dim'):
+        q = 'dim'
+    else:                                            # maj, maj7, sus2, sus4, maj6, aug … → dur
+        q = ''
+    return CM_ROOTS[root], q
+
+
+def chordmini_segments(audio_path):
+    """Spustí ChordMini (CPU, ~30 s na píseň) a vrátí [(začátek, konec, (root, q) | None)]."""
+    import shutil, subprocess, tempfile
+    with tempfile.TemporaryDirectory() as td:
+        src = Path(td) / 'in'; out = Path(td) / 'out'; src.mkdir()
+        shutil.copy(audio_path, src / ('a' + Path(audio_path).suffix))
+        subprocess.run([str(CM_PY), 'src/evaluation/test.py', '--model_type', 'BTC',
+                        '--checkpoint', 'checkpoints/btc_model_best.pth', '--config', 'config/ChordMini.yaml',
+                        '--audio_dir', str(src), '--save_dir', str(out), '--smooth_logits', '--use_overlap',
+                        '--use_gaussian', '--kernel_size', '9', '--vote_aggregation', 'logit',
+                        '--min_segment_duration', '0.5', '--smooth_predictions'],
+                       cwd=str(CM_DIR), check=True, capture_output=True, timeout=900,
+                       env={k: v for k, v in os.environ.items()
+                            if k not in ('__PYVENV_LAUNCHER__', 'PYTHONHOME', 'PYTHONPATH', 'VIRTUAL_ENV')})
+        segs = []
+        for ln in (out / 'a.lab').read_text(encoding='utf-8').splitlines():
+            p = ln.split()
+            if len(p) >= 3:
+                segs.append((float(p[0]), float(p[1]), cm_label(p[2])))
+        return segs
+
+
+def detect_cm(inst_path, beats, dur):
+    """Akordy z ChordMini, začátky přicvaknuté na doby, akord kratší než 1 doba se sloučí."""
+    segs = chordmini_segments(inst_path)
+    bt = np.array(beats)
+    ev = []                                          # (index doby, akord|None)
+    for a, b, c in segs:
+        i = int(np.argmin(np.abs(bt - a)))
+        if ev and ev[-1][0] == i:
+            ev[-1] = (i, c)                          # dva začátky na stejné době → platí pozdější
+        elif not ev or ev[-1][1] != c:
+            ev.append((i, c))
+    out = []
+    for k, (i, c) in enumerate(ev):                  # krátké (< 1 doba) pryč
+        nxt = ev[k + 1][0] if k + 1 < len(ev) else len(bt)
+        if nxt - i < 1 and c is not None:
+            continue
+        if out and out[-1][1] == c:
+            continue
+        out.append((i, c))
+    ch = [i for i, c in out if c is not None]
+    phase = int(np.argmax([sum(1 for i in ch if i % 4 == ph) for ph in range(4)])) if ch else 0
+    events = [(round(float(bt[i]), 3), c) for i, c in out if c is not None]
+    ends = [round(float(bt[i]), 3) for i, c in out if c is None]
+    # tónina z chromy (Krumhansl) – ChordMini ji nedává
+    BC = beat_chroma(chroma(load(inst_path)), beats, dur)
+    root, minor = key_of(BC.sum(0))
+    return {'key': (root, minor), 'phase': phase, 'events': events, 'fit': None, 'ends': ends, 'engine': 'chordmini'}
 
 
 # ---------------------------------------------------------------- akordy do textu
@@ -131,7 +220,7 @@ def apply(lines, sync, det, beat):
         for k in range(0, len(evs), 4):
             part = evs[k:k + 4]
             out_l.append({'text': '', 'section': section if k == 0 else None,
-                          'chords': [{'pos': p, 'root': r, 'q': 'm' if m else '', 'bass': None} for p, (t, (r, m)) in enumerate(part)]})
+                          'chords': [{'pos': p, 'root': r, 'q': qual(m), 'bass': None} for p, (t, (r, m)) in enumerate(part)]})
             out_s.append({'w': [], 'c': [[p, t] for p, (t, _) in enumerate(part)]})
 
     lead = 0.35                                     # akord těsně před prvním slovem patří k řádku
@@ -158,7 +247,7 @@ def apply(lines, sync, det, beat):
         sounding = [e for e in ev if e[0] <= a - lead]
         if sounding and (not mine or mine[0][0] > a + beat * 0.5):
             r, m = sounding[-1][1]
-            chords.append({'pos': words[0][0], 'root': r, 'q': 'm' if m else '', 'bass': None}); last = words[0][0]
+            chords.append({'pos': words[0][0], 'root': r, 'q': qual(m), 'bass': None}); last = words[0][0]
         for e in mine:
             used.add(id(e))
             t, (r, m) = e
@@ -169,9 +258,9 @@ def apply(lines, sync, det, beat):
             else:
                 w = min(cand, key=lambda w: abs(w[2] - t) + (0.25 if w[2] < t - 0.15 else 0))
                 pos = w[0]
-            if chords and chords[-1]['root'] == r and chords[-1]['q'] == ('m' if m else ''):
+            if chords and chords[-1]['root'] == r and chords[-1]['q'] == qual(m):
                 continue
-            chords.append({'pos': pos, 'root': r, 'q': 'm' if m else '', 'bass': None}); cs.append([pos, t]); last = pos
+            chords.append({'pos': pos, 'root': r, 'q': qual(m), 'bass': None}); cs.append([pos, t]); last = pos
         out_l.append({**l, 'chords': chords}); out_s.append({**s, 'c': cs})
         span_i = i + 1
     while span_i < len(lines):
@@ -193,11 +282,19 @@ def run(lines, sync, inst_path):
     beats = sync.get('beats') or []
     if len(beats) < 16:
         raise RuntimeError('málo dob')
-    det = detect(inst_path, beats, sync.get('dur') or beats[-1] + 2)
+    dur = sync.get('dur') or beats[-1] + 2
+    det = None
+    if chordmini_available():
+        try:
+            det = detect_cm(inst_path, beats, dur)
+        except Exception as e:                       # ChordMini selhal → náhradní chroma
+            print('ChordMini selhal:', e, flush=True)
+    if det is None:
+        det = detect(inst_path, beats, dur)
     beat = float(np.median(np.diff(beats)))
     nl, ns, info = apply(lines, sync, det, beat)
     ns['meter'] = 4; ns['bar0'] = det['phase']
-    info.update(key=chord_name(*det['key']), fit=det['fit'], phase=det['phase'])
+    info.update(key=chord_name(*det['key']), fit=det['fit'], phase=det['phase'], engine=det['engine'])
     return nl, ns, det, info
 
 
