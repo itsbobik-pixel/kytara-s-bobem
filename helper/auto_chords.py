@@ -177,23 +177,35 @@ def detect_cm(inst_path, beats, dur):
     """Akordy z ChordMini, začátky přicvaknuté na doby, akord kratší než 1 doba se sloučí."""
     segs = chordmini_segments(inst_path)
     bt = np.array(beats)
-    ev = []                                          # (index doby, akord|None)
-    for a, b, c in segs:
-        i = int(np.argmin(np.abs(bt - a)))
-        if ev and ev[-1][0] == i:
-            ev[-1] = (i, c)                          # dva začátky na stejné době → platí pozdější
-        elif not ev or ev[-1][1] != c:
-            ev.append((i, c))
-    out = []
-    for k, (i, c) in enumerate(ev):                  # krátké (< 1 doba) pryč
-        nxt = ev[k + 1][0] if k + 1 < len(ev) else len(bt)
-        if nxt - i < 1 and c is not None:
-            continue
-        if out and out[-1][1] == c:
-            continue
-        out.append((i, c))
+    beat = float(np.median(np.diff(bt)))
+
+    def build(phase=None):
+        ev = []                                      # (index doby, akord|None)
+        for a, b, c in segs:
+            i = int(np.argmin(np.abs(bt - a)))
+            if phase is not None:                    # radši na 1. / 3. dobu taktu, když je blízko
+                strong = [j for j in (i - 1, i, i + 1) if 0 <= j < len(bt) and (j - phase) % 2 == 0]
+                j = min(strong, key=lambda j: abs(bt[j] - a)) if strong else i
+                if abs(bt[j] - a) < 0.75 * beat:
+                    i = j
+            if ev and ev[-1][0] == i:
+                ev[-1] = (i, c)                      # dva začátky na stejné době → platí pozdější
+            elif not ev or ev[-1][1] != c:
+                ev.append((i, c))
+        out = []
+        for k, (i, c) in enumerate(ev):              # krátké (< 1 doba) pryč
+            nxt = ev[k + 1][0] if k + 1 < len(ev) else len(bt)
+            if nxt - i < 1 and c is not None:
+                continue
+            if out and out[-1][1] == c:
+                continue
+            out.append((i, c))
+        return out
+
+    out = build()
     ch = [i for i, c in out if c is not None]
     phase = int(np.argmax([sum(1 for i in ch if i % 4 == ph) for ph in range(4)])) if ch else 0
+    out = build(phase)
     events = [(round(float(bt[i]), 3), c) for i, c in out if c is not None]
     ends = [round(float(bt[i]), 3) for i, c in out if c is None]
     # tónina z chromy (Krumhansl) – ChordMini ji nedává
@@ -245,7 +257,7 @@ def apply(lines, sync, det, beat):
         chords, cs, last = [], [], -1
         # akord, který zní na začátku řádku (změna byla ještě v předchozím řádku) – zopakovat
         sounding = [e for e in ev if e[0] <= a - lead]
-        if sounding and (not mine or mine[0][0] > a + beat * 0.5):
+        if sounding and (not mine or mine[0][0] > a + beat * 1.05):
             r, m = sounding[-1][1]
             chords.append({'pos': words[0][0], 'root': r, 'q': qual(m), 'bass': None}); last = words[0][0]
         for e in mine:
