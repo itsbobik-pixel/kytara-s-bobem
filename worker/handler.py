@@ -3,14 +3,14 @@
 input = {
   "audio_url": "https://…mp3",            # odkud stáhnout nahrávku (např. podepsaná URL ze Supabase Storage)
   "song": {"lines": [...]},               # jako song.lines v appce
-  "lang": "cs",                           # volitelně
+  "lang": "cs",                           # volitelně; "auto"/chybí = pozná Whisper ze zpěvu
   "stems_upload": {"vocals": "PUT url", "no_vocals": "PUT url"}   # volitelně: kam nahrát stopy (mp3)
 }
 output = {"sync": {...}, "stats": {...}}
 """
 import glob, os, shutil, tempfile, time, urllib.request
 import runpod
-from pipeline import separate, compute_sync, structure, transcribe
+from pipeline import separate, compute_sync, structure, transcribe, LAST_LANG
 
 
 def _fix_cuda_libs():
@@ -44,14 +44,20 @@ def handler(job):
         vocals, inst = separate(audio, os.path.join(work, 'sep'))
         say('demucs hotovo')
         lines = inp['song'].get('lines') or []
+        lang = inp.get('lang') or 'auto'
         made_text = False
         if not any((l.get('text') or '').strip() for l in lines):
             # písnička jen z nahrávky: text = přepis zpěvu (jeden dlouhý řádek, na verše ho rozdělí pomocník)
-            ws = transcribe(vocals, inp.get('lang', 'cs'), '')
+            ws = transcribe(vocals, lang, '')
+            lang = LAST_LANG.get('v', lang) if lang == 'auto' else lang
             lines = [{'text': ' '.join(w['w'].strip() for w in ws), 'section': None, 'chords': []}]
             made_text = True
             say('text z přepisu: %d slov' % len(ws))
-        sync, stats, _ = compute_sync(lines, vocals, inst, lang=inp.get('lang', 'cs'), log=say, mix_path=audio)
+        sync, stats, _ = compute_sync(lines, vocals, inst, lang=lang, log=say, mix_path=audio)
+        if lang == 'auto':
+            lang = LAST_LANG.get('v', 'cs')
+        stats['lang'] = lang
+        say('jazyk ' + lang)
         try:
             import torch
             torch.cuda.empty_cache()

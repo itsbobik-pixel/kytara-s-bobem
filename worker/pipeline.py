@@ -83,11 +83,38 @@ def norm(w):
 _WX = {}
 
 
+LAST_LANG = {}
+
+
+def detect_lang(audio):
+    """Jazyk zpěvu podle Whisperu (víc úseků, ať intro bez zpěvu nerozhodne); vrací kód jazyka."""
+    import collections
+    model = _WX['asr']
+    sr = 16000
+    votes = collections.Counter()
+    n = len(audio)
+    for frac in (0.2, 0.35, 0.5, 0.65, 0.8):
+        a = int(n * frac)
+        seg = audio[a:a + 30 * sr]
+        if len(seg) < 5 * sr:
+            continue
+        try:
+            code = model.detect_language(seg)
+        except Exception as e:  # noqa: BLE001
+            print('detect_language:', e)
+            continue
+        votes[code] += 1
+    lang = votes.most_common(1)[0][0] if votes else 'cs'
+    print('jazyk:', dict(votes), '->', lang)
+    LAST_LANG['v'] = lang
+    return lang
+
+
 def transcribe(vocals, lang, prompt):
     import whisperx
     dev = 'cuda'
     if 'asr' not in _WX:
-        _WX['asr'] = whisperx.load_model('large-v3', dev, compute_type='float16', language=lang)
+        _WX['asr'] = whisperx.load_model('large-v3', dev, compute_type='float16')
     model = _WX['asr']
     # text písničky jako nápověda (výrazně víc správně poznaných slov); options je dataclass nebo namedtuple
     import dataclasses
@@ -99,10 +126,16 @@ def transcribe(vocals, lang, prompt):
         except Exception as e:  # noqa: BLE001
             print('initial_prompt nejde nastavit:', e)
     audio = whisperx.load_audio(vocals)
+    if not lang or lang == 'auto':
+        lang = detect_lang(audio)
     res = model.transcribe(audio, batch_size=8, language=lang)
     key = 'align_' + lang
     if key not in _WX:
-        _WX[key] = whisperx.load_align_model(language_code=lang, device=dev)
+        try:
+            _WX[key] = whisperx.load_align_model(language_code=lang, device=dev)
+        except Exception as e:  # noqa: BLE001  (jazyk bez zarovnávacího modelu → nejbližší)
+            print('align model', lang, 'nejde:', e)
+            _WX[key] = _WX.get('align_cs') or whisperx.load_align_model(language_code='cs', device=dev)
     amodel, meta = _WX[key]
     res = whisperx.align(res['segments'], amodel, meta, audio, dev, return_char_alignments=False)
     words = []

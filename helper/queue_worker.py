@@ -186,7 +186,7 @@ class Queue:
             for stem in ("vocals", "no_vocals"):
                 u = self.storage("POST", f"object/upload/sign/jobs/{prefix}/{stem}.mp3", {})
                 up[stem] = self.sb + "/storage/v1" + u["url"]
-            payload = {"input": {"audio_url": audio_url, "song": {"lines": lines}, "lang": "cs", "stems_upload": up},
+            payload = {"input": {"audio_url": audio_url, "song": {"lines": lines}, "lang": (rows[0]["data"].get("lang") or "auto"), "stems_upload": up},
                        "policy": {"executionTimeout": 900000}}
             run = self.runpod("POST", "run", payload)
             rid = run["id"]
