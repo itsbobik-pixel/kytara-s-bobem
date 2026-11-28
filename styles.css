@@ -1102,5 +1102,3 @@ body.al-editing .al-yt { bottom: calc(var(--tl-h, 300px) + 12px); }   /* nad edi
 
 /* Request a song vedle + Přidat song */
 .hero-actions { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; }
-.fac-manual { display: inline-flex; align-items: center; gap: 5px; cursor: pointer; }
-.fac-manual input { margin: 0; cursor: pointer; }

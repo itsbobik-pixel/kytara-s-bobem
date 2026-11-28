@@ -165,8 +165,7 @@ class Queue:
         lines = rows[0]["data"].get("lines") or []
         # písnička bez textu = text se vezme z přepisu zpěvu (worker vrátí lines)
         had_sections = any(l.get("section") for l in lines)   # štítky od člověka se nepřepisují
-        manual = bool(rows[0]["data"].get("manual"))   # ✋ ručně v továrně: text a akordy nechat, jen časy
-        n = 0 if manual else fill_missing_chords(lines)
+        n = fill_missing_chords(lines)
         if n:
             data = rows[0]["data"]
             data["lines"] = lines
@@ -215,16 +214,14 @@ class Queue:
                 raise RuntimeError("Text písničky se mezitím změnil – spusť to znovu.")
             cur["sync"] = sync
             shift = int((out.get("stats") or {}).get("shift") or 0)
-            if manual:
-                print("   ✋ ručně – text ani akordy se nemění, jen časy")
-            if shift and not manual and (out["stats"].get("chordFit") or 0) >= 60:
+            if shift and (out["stats"].get("chordFit") or 0) >= 60:
                 # nahrávka je v jiné tónině než zápis → písnička do tóniny nahrávky (play-along hraje vždy v ní)
                 transpose_song(cur, shift)
                 print(f"   ♪ převedeno do tóniny nahrávky ({shift:+d} půltónů)")
             # text vložený jako jeden odstavec (přepis / titulky) → verše podle časů slov + refrén
             try:
                 from organize_text import needs_organize, organize
-                if not manual and needs_organize(cur.get("lines") or []):
+                if needs_organize(cur.get("lines") or []):
                     cur["lines"], cur["sync"], oi = organize(cur["lines"], cur["sync"])
                     sync = cur["sync"]
                     print(f"   ¶ text uspořádán: {oi['before']} → {oi['after']} řádků, refrén {oi['refrain']}×, sloka {oi['verse']}×")
@@ -243,7 +240,7 @@ class Queue:
             # text bez jediného akordu → návrh akordů z doprovodu (doladí se v továrně)
             try:
                 from auto_chords import needs_chords, run as auto_chords
-                if not manual and needs_chords(cur.get("lines") or []) and (dest / "no_vocals.mp3").exists():
+                if needs_chords(cur.get("lines") or []) and (dest / "no_vocals.mp3").exists():
                     cur["lines"], cur["sync"], det, ci = auto_chords(cur["lines"], cur["sync"], str(dest / "no_vocals.mp3"))
                     cur["key"] = {"root": det["key"][0], "minor": bool(det["key"][1])}
                     sync = cur["sync"]
@@ -254,7 +251,7 @@ class Queue:
             # části písně z nahrávky (SongFormer ve workeru) → štítky Intro/Sloka/Refrén/…, když je text neměl
             try:
                 from organize_text import apply_parts
-                if not manual and not had_sections and (cur.get("sync") or {}).get("parts"):
+                if not had_sections and (cur.get("sync") or {}).get("parts"):
                     cur["lines"], pinfo = apply_parts(cur["lines"], cur["sync"])
                     if pinfo:
                         self.rest("PATCH", f"songs?id=eq.{sid}", {"data": cur})

@@ -80,14 +80,9 @@ function renderFactoryList() {
           catch { toast('Schválení se nepovedlo, zkus to znovu.'); }
         },
       }, '✓ Schválit') : null,
-      h('label', { class: 'fac-stage fac-manual', title: 'Ručně: fronta pak nesáhne na text ani akordy – jen spočítá časy' },
-        h('input', { type: 'checkbox', checked: !!s.manual, onchange: async e => {
-          const on = e.currentTarget.checked;
-          try { if (s.partial) await window.KSB_SUPA.ensureLoaded(s.id); s.manual = on; touch(s); toast(on ? '✋ Ručně – text a akordy zůstanou, jak je napíšeš' : 'Automatika zase zapnutá'); }
-          catch { e.target.checked = !on; toast('Nepovedlo se uložit.'); }
-        } }), '✋ ručně'),
       st !== 'nosync' ? h('a', { class: 'btn primary', href: '#tovarna-' + s.id }, st === 'done' ? 'Upravit' : 'Zpracovat')
-        : h('a', { class: 'btn', href: '#play-' + s.id }, 'Otevřít')));
+        : h('a', { class: 'btn', href: '#play-' + s.id }, 'Otevřít'),
+      h('button', { class: 'btn', title: 'Smaže akordy, části a řádky bez textu – zůstane jen text a tónina, pak rovnou editor', onclick: () => manualReset(s) }, 'Manual')));
   }
   wrap.append(ul);
   app.append(wrap);
@@ -161,6 +156,20 @@ async function facSave() {
     if (ok) b2.replaceChildren(ico('cloudok'), ' Uloženo'); else b2.textContent = '⚠ Neuloženo – znovu';
   }
   toast(ok ? 'Uloženo ✓' : 'Uložení se nepovedlo, zkus to znovu.');
+}
+// Manual: písnička na ruční zpracování – zůstane jen text (a prázdné řádky mezi slokami) a tónina, pak rovnou editor
+async function manualReset(s) {
+  if (!confirm(`„${s.title}“: smazat všechny akordy a části a nechat jen text a tóninu?`)) return;
+  try { if (s.partial) await window.KSB_SUPA.ensureLoaded(s.id); } catch { toast('Písničku se nepovedlo načíst.'); return; }
+  const before = JSON.parse(JSON.stringify({ lines: s.lines, sync: s.sync, custom: s.custom }));
+  const keep = s.lines.map((l, i) => i).filter(i => (s.lines[i].text || '').trim() || !(s.lines[i].chords || []).length);
+  const sl = s.sync?.lines || [];
+  s.lines = keep.map(i => ({ text: s.lines[i].text || '', section: null, chords: [] }));
+  if (s.sync) s.sync = { ...s.sync, lines: keep.map(i => ({ ...(sl[i] || {}), w: sl[i]?.w || [], c: [] })) };
+  s.custom = [];
+  touch(s);
+  go('#song-' + s.id);
+  toast('Hotovo – jen text a tónina', 'Zpět', () => { Object.assign(s, before); touch(s); go('#song-' + s.id); });
 }
 function approveBtn(song) {
   if (!auth.admin || song.approved !== false) return null;
