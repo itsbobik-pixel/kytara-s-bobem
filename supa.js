@@ -246,7 +246,7 @@ window.KSB_SUPA = (() => {
           if (!res.error) {
             inDb.add(s.id); editable.add(s.id); s.owner = res.data.owner; s.author = res.data.author_name; s.serverUpdated = res.data.updated_at;
             s.approved = res.data.approved;
-            if (!s.approved) toast('Song je uložený. Ostatní ho uvidí, až ho admin schválí.');
+            if (!s.approved) toast(auth.admin ? 'Song je uložený v továrně – zveřejníš ho tam schválením.' : 'Song je uložený. Ostatní ho uvidí, až ho admin schválí.');
           }
         }
         if (res.error) { failed = true; console.warn('Uložení selhalo', s.id, res.error.message); continue; }

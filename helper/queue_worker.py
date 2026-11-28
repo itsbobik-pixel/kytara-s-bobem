@@ -215,6 +215,15 @@ class Queue:
                 # nahrávka je v jiné tónině než zápis → písnička do tóniny nahrávky (play-along hraje vždy v ní)
                 transpose_song(cur, shift)
                 print(f"   ♪ převedeno do tóniny nahrávky ({shift:+d} půltónů)")
+            # text vložený jako jeden odstavec (přepis / titulky) → verše podle časů slov + refrén
+            try:
+                from organize_text import needs_organize, organize
+                if needs_organize(cur.get("lines") or []):
+                    cur["lines"], cur["sync"], oi = organize(cur["lines"], cur["sync"])
+                    sync = cur["sync"]
+                    print(f"   ¶ text uspořádán: {oi['before']} → {oi['after']} řádků, refrén {oi['refrain']}×, sloka {oi['verse']}×")
+            except Exception as ex:  # noqa: BLE001
+                print("   ¶ uspořádání textu selhalo:", ex)
             self.rest("PATCH", f"songs?id=eq.{sid}", {"data": cur})
             # stopy k sobě (karaoke posuvník pro admina)
             dest = STEMS_DIR / sid

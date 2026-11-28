@@ -105,7 +105,7 @@ create or replace function public.guard_approved()
 returns trigger language plpgsql security definer set search_path = public as $$
 begin
   if public.is_admin() then
-    if tg_op = 'INSERT' then new.approved := true; end if;
+    if tg_op = 'INSERT' then new.approved := false; end if;   -- i song od admina jde nejdřív do továrny
   else
     if tg_op = 'INSERT' then new.approved := false; else new.approved := old.approved; end if;
   end if;
