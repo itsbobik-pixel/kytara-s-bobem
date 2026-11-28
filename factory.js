@@ -9,8 +9,8 @@ const STAGES = { beats: 'bez tempa', chords: 'tempo ✓', done: 'hotovo' };
 const stageOf = s => (!s?.sync ? 'nosync' : s.sync.stage || 'done');
 
 // ---------- seznam ----------
-// v továrně jsou songy, které nejsou hotové: neschválené / soukromé, nebo s nedodělanými časy
-const facWanted = s => !isReady(s) || (!s.partial && (stageOf(s) === 'beats' || stageOf(s) === 'chords'));
+// v továrně jsou songy, které nejsou hotové: neschválené / soukromé (schválený = hotový, i když má rozdělané časy)
+const facWanted = s => !isReady(s);
 function renderFactoryList() {
   const app = $('#app');
   app.innerHTML = '';
