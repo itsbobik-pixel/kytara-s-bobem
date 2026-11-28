@@ -134,9 +134,11 @@ body::before { content: ""; position: fixed; inset: 0 0 auto; height: env(safe-a
 }
 .search:focus { border-color: var(--d3); }
 .lib-tools { display: flex; gap: 12px; align-items: center; margin-bottom: 22px; flex-wrap: wrap; }
-.lib-sort { padding: 7px 12px; border-radius: 999px; border: 0; background: var(--ink); color: var(--bg); font: inherit; font-size: 13px; font-weight: 700; cursor: pointer; outline: none; }
-.lib-sort:focus-visible { box-shadow: 0 0 0 3px color-mix(in srgb, var(--d3) 45%, transparent); }
-.lib-sort option { background: var(--surface); color: var(--ink); }
+.lib-sort { display: inline-flex; gap: 2px; padding: 3px; border-radius: 999px; background: color-mix(in srgb, var(--d5) 10%, var(--surface)); border: 1.5px dashed color-mix(in srgb, var(--d5) 45%, transparent); }
+.lib-sort button { border: 0; background: none; font: inherit; font-size: 13px; font-weight: 700; color: var(--muted); padding: 5px 11px; border-radius: 999px; cursor: pointer; transition: color .15s, transform .15s; }
+.lib-sort button:hover { color: var(--ink); }
+.lib-sort button.on { background: linear-gradient(90deg, var(--d0), var(--d5), var(--d4)); color: #fff; box-shadow: 0 2px 8px color-mix(in srgb, var(--d5) 35%, transparent); }
+.lib-sort button:active { transform: scale(.95); }
 
 .grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(240px, 1fr)); gap: 16px; }
 .card {

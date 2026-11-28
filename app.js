@@ -839,7 +839,7 @@ function renderAccount() {
 const CARD_COLORS = ['--d0', '--d3', '--d4', '--d5', '--d6', '--d1', '--d2'];
 let searchQ = '';
 // řazení seznamu (pamatuje si prohlížeč)
-const SORTS = { artist: 'Interpret A–Z', title: 'Název A–Z', new: 'Nejnovější', old: 'Nejstarší' };
+const SORTS = { artist: 'Interpret', title: 'Název', new: 'Nejnovější', old: 'Nejstarší' };
 let sortBy = (() => { try { const v = localStorage.getItem('ksb.sort'); return SORTS[v] ? v : 'artist'; } catch { return 'artist'; } })();
 
 // hotový song = veřejný a schválený; ostatní jsou pro admina jen v továrně
@@ -920,10 +920,15 @@ function renderLibrary() {
   const withSide = !favOnly && !playlist;
   const wideSide = withSide && SIDE_MQ.matches;   // široká obrazovka = panel úplně na pravém okraji
   const side = withSide ? h('aside', { id: 'libSide', class: 'lib-side' + (wideSide ? ' edge' : ''), 'aria-label': 'Nově přidané a nejoblíbenější' }) : null;
-  const sortSel = playlist ? null : h('select', {
-    class: 'lib-sort', 'aria-label': 'Seřadit', title: 'Seřadit písničky',
-    onchange: e => { sortBy = e.target.value; try { localStorage.setItem('ksb.sort', sortBy); } catch {} fillGrid(); },
-  }, ...Object.entries(SORTS).map(([v, t]) => h('option', { value: v, selected: v === sortBy }, t)));
+  const sortSel = playlist ? null : h('div', { class: 'lib-sort', role: 'group', 'aria-label': 'Seřadit písničky' },
+    ...Object.entries(SORTS).map(([v, t]) => h('button', {
+      class: v === sortBy ? 'on' : '', 'aria-pressed': String(v === sortBy),
+      onclick: e => {
+        sortBy = v; try { localStorage.setItem('ksb.sort', sortBy); } catch {}
+        for (const b of e.currentTarget.parentNode.children) { const on = b === e.currentTarget; b.classList.toggle('on', on); b.setAttribute('aria-pressed', String(on)); }
+        fillGrid();
+      },
+    }, t)));
   wrap.append(h('div', { class: 'lib-tools' }, search, sortSel), withSide && !wideSide ? h('div', { class: 'lib-cols' }, grid, side) : grid);
 
   const cz = new Intl.Collator('cs', { sensitivity: 'base' });
