@@ -800,7 +800,7 @@ function alTick(force) {
   for (let i = 0; i < ch.length; i++) { if (ch[i].t <= tc) ci = i; else break; }
   // poslední akord dozněl (nastavená délka, jinak konec písně) → nic nesvítí
   if (ci >= 0 && ci === ch.length - 1) {
-    const end = AL.sync?.lastLen > 0 ? ch[ci].t + AL.sync.lastLen : (AL.dur || AL.sync?.dur || Infinity) - 0.05;
+    const end = Math.min(ch[ci].t + lastChordLen(), (AL.dur || AL.sync?.dur || Infinity) - 0.05);   // stejně jako blok v časové ose
     if (tc >= end) ci = ch.length;
   }
   if (ci !== AL.lastChord || force) {

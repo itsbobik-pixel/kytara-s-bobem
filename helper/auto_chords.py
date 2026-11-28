@@ -176,8 +176,10 @@ def chordmini_segments(audio_path):
 def detect_cm(inst_path, beats, dur):
     """Akordy z ChordMini, začátky přicvaknuté na doby, akord kratší než 1 doba se sloučí."""
     segs = chordmini_segments(inst_path)
-    bt = np.array(beats)
-    beat = float(np.median(np.diff(bt)))
+    beat = float(np.median(np.diff(beats)))
+    tail = max([b for a, b, c in segs] + [dur])     # doby prodloužit až do konce (outro za poslední nalezenou dobou)
+    extra = [beats[-1] + beat * k for k in range(1, int((tail - beats[-1]) / beat) + 2)]
+    bt = np.array(list(beats) + extra)
 
     def build(phase=None):
         ev = []                                      # (index doby, akord|None)
@@ -211,7 +213,9 @@ def detect_cm(inst_path, beats, dur):
     # tónina z chromy (Krumhansl) – ChordMini ji nedává
     BC = beat_chroma(chroma(load(inst_path)), beats, dur)
     root, minor = key_of(BC.sum(0))
-    return {'key': (root, minor), 'phase': phase, 'events': events, 'fit': None, 'ends': ends, 'engine': 'chordmini'}
+    last_end = max((b for a, b, c in segs if c is not None), default=None)   # kdy hudba opravdu dozní
+    return {'key': (root, minor), 'phase': phase, 'events': events, 'fit': None, 'ends': ends, 'engine': 'chordmini',
+            'lastEnd': last_end}
 
 
 # ---------------------------------------------------------------- akordy do textu
@@ -245,7 +249,7 @@ def apply(lines, sync, det, beat):
         if gap_ev and (a - max(prev_end, 0)) >= 1.5 * bar:
             for e in gap_ev: used.add(id(e))
             text_less(gap_ev, 'intro' if n == 0 else 'inter')
-        nxt = spans[n + 1][1] if n + 1 < len(spans) else 1e9
+        nxt = spans[n + 1][1] if n + 1 < len(spans) else b + bar * 0.75 + lead   # po posledním slově = outro
         mine = [e for e in ev if id(e) not in used and e[0] < nxt - lead]
         # přidat i řádky, které mezi zpívanými řádky ležely (prázdné atd.) – zachovat pořadí
         while span_i < i:
@@ -286,6 +290,21 @@ def apply(lines, sync, det, beat):
     return out_l, sync, {'chords': sum(len(l['chords']) for l in out_l), 'lines': len(out_l)}
 
 
+def last_len(inst_path, t, beat, end):
+    """Jak dlouho má svítit poslední akord: do posledního úderu (náběh hlasitosti v doprovodu) + 1 doba,
+    nejvýš do konce hudby, aspoň 1 doba – když už se nehraje a jen doznívá, zhasne."""
+    x = load(inst_path)
+    h = int(SR * 0.05)
+    a, b = int(t * SR), min(len(x), int(end * SR))
+    if b - a < 4 * h:
+        return round(max(beat, end - t), 3)
+    e = np.array([np.sqrt(np.mean(x[i:i + h] ** 2)) + 1e-6 for i in range(a, b - h, h)])
+    flux = np.maximum(0, np.diff(np.log(e)))
+    hits = np.where(flux > max(0.35, np.percentile(flux, 90)))[0]
+    last_hit = t + ((hits[-1] + 1) * 0.05 if len(hits) else 0)
+    return round(min(end - t, max(beat, last_hit + beat - t)), 3)
+
+
 def needs_chords(lines):
     return not any(l.get('chords') for l in lines)
 
@@ -306,6 +325,8 @@ def run(lines, sync, inst_path):
     beat = float(np.median(np.diff(beats)))
     nl, ns, info = apply(lines, sync, det, beat)
     ns['meter'] = 4; ns['bar0'] = det['phase']
+    if det['events']:
+        ns['lastLen'] = last_len(inst_path, det['events'][-1][0], beat, det.get('lastEnd') or dur)
     info.update(key=chord_name(*det['key']), fit=det['fit'], phase=det['phase'], engine=det['engine'])
     return nl, ns, det, info
 
