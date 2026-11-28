@@ -916,6 +916,10 @@ body.al-editing .al-yt { bottom: calc(var(--tl-h, 300px) + 12px); }   /* nad edi
 .fac-next-chip .chord { position: static; display: inline-block; transform: none; font-size: 16px; }
 .ico .mg-tip { fill: var(--d0); stroke: var(--d0); }
 .ico .fl-cloth { fill: var(--d0); stroke: var(--d0); }
+.ico .cu-arrow { stroke: var(--d3); }
+.fac-saving .cu-arrow { animation: cu-up .8s ease-in-out infinite; }
+@keyframes cu-up { 0%, 100% { transform: translateY(1.5px); } 50% { transform: translateY(-2px); } }
+.fac-saved .ico { color: #fff; }
 .tgroup button .ico, .fac-start .ico { vertical-align: -0.2em; }
 .fac-start span .ico .fl-cloth { fill: #fff; stroke: #fff; }
 .fac-start span .ico { color: #fff; }

@@ -124,25 +124,25 @@ function factoryPanel(song) {
     h('div', { class: 'tgroup' }, saveBtn(), approveBtn(song)));
 }
 
-// ---------- 💾 Uložit (= hotovo + uložit hned) a ✓ Schválit ----------
+// ---------- Uložit (= hotovo + uložit hned) a ✓ Schválit ----------
 const facSnap = () => JSON.stringify(AL.sync || null);
 function saveBtn() {
   const saved = FAC.savedSnap != null && FAC.savedSnap === facSnap();
   return h('button', {
     id: 'facSave', class: saved ? 'fac-saved' : '',
     title: 'Uložit písničku do databáze (a označit v továrně jako hotovou)', onclick: facSave,
-  }, saved ? '✓ Uloženo' : '💾 Uložit');
+  }, ...(saved ? [ico('cloudok'), ' Uloženo'] : [ico('cloudup'), ' Uložit']));
 }
 /** po každé změně časů tlačítko zase ukáže „Uložit“ (volá commitSync) */
 function facMarkDirty() {
   const b = document.getElementById('facSave');
   if (!b || FAC.saving || FAC.savedSnap === facSnap()) return;
-  b.className = ''; b.textContent = '💾 Uložit';
+  b.className = ''; b.replaceChildren(ico('cloudup'), ' Uložit');
 }
 async function facSave() {
   const b = document.getElementById('facSave');
   FAC.saving = true;
-  if (b) { b.className = 'fac-saving'; b.textContent = '⏳ Ukládám…'; b.disabled = true; }
+  if (b) { b.className = 'fac-saving'; b.replaceChildren(ico('cloudup'), ' Ukládám…'); b.disabled = true; }
   AL.sync.stage = 'done';
   commitSync();
   const ok = window.KSB_SUPA?.saveNow ? await window.KSB_SUPA.saveNow() : true;
@@ -152,7 +152,7 @@ async function facSave() {
   if (b2) {
     b2.disabled = false;
     b2.className = ok ? 'fac-saved' : 'fac-err';
-    b2.textContent = ok ? '✓ Uloženo' : '⚠ Neuloženo – znovu';
+    if (ok) b2.replaceChildren(ico('cloudok'), ' Uloženo'); else b2.textContent = '⚠ Neuloženo – znovu';
   }
   toast(ok ? 'Uloženo ✓' : 'Uložení se nepovedlo, zkus to znovu.');
 }
