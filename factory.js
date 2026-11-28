@@ -5,7 +5,6 @@
 // song.sync.stage jen pro seznam: 'beats' (bez tempa) → 'chords' (tempo hotové) → 'done'. Načítá se po along.js, před app.js.
 
 const FAC = { taps: [], start: null, meter: 4, idx: 0, click: false, lastBeat: -1, ac: null };
-const STAGES = { beats: 'bez tempa', chords: 'tempo ✓', done: 'hotovo' };
 const stageOf = s => (!s?.sync ? 'nosync' : s.sync.stage || 'done');
 
 // ---------- seznam ----------
@@ -72,7 +71,13 @@ function renderFactoryList() {
         `text ${fit.text} %` + (fit.chords != null ? ` · akordy ${fit.chords} %` : '')) : null,
       window.KSB_SUPA?.jobStatus?.(s.id) ? h('span', { class: 'sl-pending' }, '⏳ připravuje se') : null,
       s.isPublic === false ? h('span', { class: 'fac-stage' }, 'soukromý') : null,
-      h('span', { class: 'fac-stage fac-' + st }, st === 'nosync' ? 'bez časů' : STAGES[st] || st),
+      st === 'nosync' ? h('span', { class: 'fac-stage fac-nosync' }, 'bez časů') : null,
+      h('label', { class: 'fac-stage fac-manual', title: 'Jen moje značka: tohle udělám ručně' },
+        h('input', { type: 'checkbox', checked: !!s.manual, onchange: async e => {
+          const box = e.currentTarget, on = box.checked;
+          try { if (s.partial) await window.KSB_SUPA.ensureLoaded(s.id); s.manual = on; touch(s); }
+          catch { box.checked = !on; toast('Nepovedlo se uložit.'); }
+        } }), '✋ ručně'),
       s.approved === false ? h('button', {
         class: 'sl-approve', title: 'Schválit – uvidí ho všichni',
         onclick: async () => {

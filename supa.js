@@ -24,18 +24,18 @@ window.KSB_SUPA = (() => {
     artist: (s.artist || '').slice(0, 200),
     is_public: s.isPublic !== false,
     data: { key: s.key, baseKey: s.baseKey || null, capo: s.capo || 0, lines: s.lines, custom: s.custom || [], sync: s.sync || null,
-      ...(s.lang ? { lang: s.lang } : {}) },
+      ...(s.lang ? { lang: s.lang } : {}), ...(s.manual ? { manual: true } : {}) },
   });
   // Seznam stahuje jen názvy (šetří přenos dat); celá písnička se načte až při otevření.
   // Nenačtená písnička má partial: true a NIKDY se neukládá (jinak by se v databázi přepsala prázdnou).
-  const META = 'id, owner, author_name, title, artist, is_public, approved, created_at, updated_at, sync_dur:data->sync->>dur';
+  const META = 'id, owner, author_name, title, artist, is_public, approved, created_at, updated_at, sync_dur:data->sync->>dur, manual:data->manual';
   const FULL = 'id, owner, author_name, title, artist, is_public, approved, created_at, updated_at, data';
   const fromMeta = r => ({
     id: r.id, title: r.title, artist: r.artist,
     key: { root: 7, minor: false }, capo: 0, baseKey: null, lines: [], custom: [], sync: null,
     updated: Date.parse(r.updated_at) || 0, serverUpdated: r.updated_at, created: Date.parse(r.created_at) || 0,
     owner: r.owner, author: r.author_name || '', isPublic: r.is_public,
-    approved: r.approved !== false, hasSync: r.sync_dur != null,
+    approved: r.approved !== false, hasSync: r.sync_dur != null, manual: !!r.manual,
     partial: true,
   });
   const fromRow = r => ({
@@ -49,6 +49,7 @@ window.KSB_SUPA = (() => {
     lines: Array.isArray(r.data?.lines) ? r.data.lines : [],
     custom: r.data?.custom || [],
     sync: r.data?.sync || null,
+    manual: !!r.data?.manual,
     lang: r.data?.lang || null,
     updated: Date.parse(r.updated_at) || 0,
     created: Date.parse(r.created_at) || 0,
