@@ -1597,7 +1597,7 @@ function renderEditor() {
       },
     }, ...(song.isPublic === false ? [ico('lock'), 'Jen pro mě'] : [ico('globe'), 'Veřejný'])),
     play && alongButton(song),
-    play && song.sync?.dur ? h('a', { class: 'btn al-btn', href: '#lyrics-' + song.id, title: 'Moving Lyrics: jen text, který jede s videem – bez akordů' }, '🎤 Moving Lyrics') : null,
+    play && song.sync?.dur ? h('a', { class: 'btn al-btn ml-btn', href: '#lyrics-' + song.id, title: 'Moving Lyrics: jen text, který jede s videem – bez akordů' }, 'Moving Lyrics') : null,
     play
       ? (editable ? h('a', { class: 'btn primary', href: '#song-' + song.id }, '✎ Upravit') : null)
       : h('button', {

@@ -691,6 +691,7 @@ a.tbtn { text-decoration: none; color: inherit; display: inline-flex; align-item
    ========================================================= */
 .al-btn { background: linear-gradient(90deg, var(--d0), var(--d5), var(--d4)); color: #fff; border: none; }
 .al-btn:hover { filter: brightness(1.08); }
+.ml-btn { background: linear-gradient(90deg, #FFD23F, var(--d1), #FF8A1F); color: var(--d1-ink); }
 .along .play-bar { position: sticky; top: 0; z-index: 20; background: var(--bg); }
 .al-play { min-width: 44px; font-size: 16px !important; }
 .al-time { font-variant-numeric: tabular-nums; color: var(--muted); font-size: 14px; min-width: 84px; }
