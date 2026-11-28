@@ -134,7 +134,9 @@ body::before { content: ""; position: fixed; inset: 0 0 auto; height: env(safe-a
 }
 .search:focus { border-color: var(--d3); }
 .lib-tools { display: flex; gap: 12px; align-items: center; margin-bottom: 22px; flex-wrap: wrap; }
-.search.sort { width: auto; max-width: 220px; cursor: pointer; color: inherit; font: inherit; }
+.lib-sort { padding: 7px 12px; border-radius: 999px; border: 0; background: var(--ink); color: var(--bg); font: inherit; font-size: 13px; font-weight: 700; cursor: pointer; outline: none; }
+.lib-sort:focus-visible { box-shadow: 0 0 0 3px color-mix(in srgb, var(--d3) 45%, transparent); }
+.lib-sort option { background: var(--surface); color: var(--ink); }
 
 .grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(240px, 1fr)); gap: 16px; }
 .card {

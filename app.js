@@ -919,9 +919,9 @@ function renderLibrary() {
   const wideSide = withSide && SIDE_MQ.matches;   // široká obrazovka = panel úplně na pravém okraji
   const side = withSide ? h('aside', { id: 'libSide', class: 'lib-side' + (wideSide ? ' edge' : ''), 'aria-label': 'Nově přidané a nejoblíbenější' }) : null;
   const sortSel = playlist ? null : h('select', {
-    class: 'search sort', 'aria-label': 'Seřadit', title: 'Seřadit písničky',
+    class: 'lib-sort', 'aria-label': 'Seřadit', title: 'Seřadit písničky',
     onchange: e => { sortBy = e.target.value; try { localStorage.setItem('ksb.sort', sortBy); } catch {} fillGrid(); },
-  }, ...Object.entries(SORTS).map(([v, t]) => h('option', { value: v, selected: v === sortBy }, '↕ ' + t)));
+  }, ...Object.entries(SORTS).map(([v, t]) => h('option', { value: v, selected: v === sortBy }, t)));
   wrap.append(h('div', { class: 'lib-tools' }, search, sortSel), withSide && !wideSide ? h('div', { class: 'lib-cols' }, grid, side) : grid);
 
   const cz = new Intl.Collator('cs', { sensitivity: 'base' });
