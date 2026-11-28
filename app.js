@@ -2254,8 +2254,8 @@ function openNoBarre(anchor) {
     h('h5', {}, 'Bez barré – máš kapodastr?'),
     opt('Ano, mám kapo', best.capo ? `Kapo ${best.capo} · ${pct(best)}` : `kapo není potřeba · ${pct(best)}`, viewNoBarre && viewCapo > 0,
       () => { viewNoBarre = true; viewCapo = best.capo; rerenderView(); }),
-    opt('Nemám', none.open < 1 ? `Tohle bez kapa nepůjde 😮‍💨 · ${pct(none)}` : `jen náhrady (F → Fmaj7, Bm → Bm7…) · ${pct(none)}`, viewNoBarre && !viewCapo,
-      () => { viewNoBarre = true; viewCapo = 0; rerenderView(); if (none.open < 1) toast('Tohle bez kapa nepůjde 😮‍💨'); }),
+    opt('Nemám', none.open < 1 ? `Tohle bez kapa nepůjde 😅 · ${pct(none)}` : `jen náhrady (F → Fmaj7, Bm → Bm7…) · ${pct(none)}`, viewNoBarre && !viewCapo,
+      () => { viewNoBarre = true; viewCapo = 0; rerenderView(); if (none.open < 1) toast('Tohle bez kapa nepůjde 😅'); }),
     viewNoBarre ? opt('Vypnout', 'zpátky původní akordy', false, () => { viewNoBarre = false; viewCapo = 0; rerenderView(); }) : null));
 }
 /** tlačítka Zjednodušit a Bez barré (lišta při hraní a v play-along) */
