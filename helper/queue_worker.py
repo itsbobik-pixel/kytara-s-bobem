@@ -163,8 +163,8 @@ class Queue:
         if not rows:
             raise RuntimeError("Písnička už neexistuje.")
         lines = rows[0]["data"].get("lines") or []
-        if not any((l.get("text") or "").strip() for l in lines):
-            raise RuntimeError("Písnička nemá text.")
+        # písnička bez textu = text se vezme z přepisu zpěvu (worker vrátí lines)
+        had_sections = any(l.get("section") for l in lines)   # štítky od člověka se nepřepisují
         n = fill_missing_chords(lines)
         if n:
             data = rows[0]["data"]
@@ -207,7 +207,10 @@ class Queue:
             sync["yt"] = yt
             # uložit do písničky (čerstvá data – mezitím se mohla změnit)
             cur = self.rest("GET", f"songs?id=eq.{sid}&select=data")[0]["data"]
-            if len(cur.get("lines") or []) != len(lines):
+            if out.get("lines"):
+                cur["lines"] = out["lines"]
+                print(f"   ✎ text z přepisu zpěvu ({len(out['lines'][0].get('text', '').split())} slov) – zkontrolovat v továrně")
+            elif len(cur.get("lines") or []) != len(lines):
                 raise RuntimeError("Text písničky se mezitím změnil – spusť to znovu.")
             cur["sync"] = sync
             shift = int((out.get("stats") or {}).get("shift") or 0)
@@ -245,6 +248,16 @@ class Queue:
                     print(f"   ♪ akordy z nahrávky: {ci['chords']} akordů, tónina {ci['key']}")
             except Exception as ex:  # noqa: BLE001
                 print("   ♪ akordy z nahrávky selhaly:", ex)
+            # části písně z nahrávky (SongFormer ve workeru) → štítky Intro/Sloka/Refrén/…, když je text neměl
+            try:
+                from organize_text import apply_parts
+                if not had_sections and (cur.get("sync") or {}).get("parts"):
+                    cur["lines"], pinfo = apply_parts(cur["lines"], cur["sync"])
+                    if pinfo:
+                        self.rest("PATCH", f"songs?id=eq.{sid}", {"data": cur})
+                        print("   § části z nahrávky:", " ".join(f"{a}@{t:.0f}" for a, t in pinfo))
+            except Exception as ex:  # noqa: BLE001
+                print("   § části z nahrávky selhaly:", ex)
             (dest / "sync.json").write_text(json.dumps(sync, ensure_ascii=False), encoding="utf-8")
             # přepis zpěvu (WhisperX) + statistiky – jen lokálně, pro diagnostiku nesedícího textu
             (dest / "stats.json").write_text(json.dumps(out.get("stats") or {}, ensure_ascii=False), encoding="utf-8")

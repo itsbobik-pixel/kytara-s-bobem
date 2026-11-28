@@ -10,7 +10,7 @@ output = {"sync": {...}, "stats": {...}}
 """
 import glob, os, shutil, tempfile, time, urllib.request
 import runpod
-from pipeline import separate, compute_sync, structure
+from pipeline import separate, compute_sync, structure, transcribe
 
 
 def _fix_cuda_libs():
@@ -43,7 +43,14 @@ def handler(job):
         say('audio %.1f MB' % (os.path.getsize(audio) / 1e6))
         vocals, inst = separate(audio, os.path.join(work, 'sep'))
         say('demucs hotovo')
-        lines = inp['song']['lines']
+        lines = inp['song'].get('lines') or []
+        made_text = False
+        if not any((l.get('text') or '').strip() for l in lines):
+            # písnička jen z nahrávky: text = přepis zpěvu (jeden dlouhý řádek, na verše ho rozdělí pomocník)
+            ws = transcribe(vocals, inp.get('lang', 'cs'), '')
+            lines = [{'text': ' '.join(w['w'].strip() for w in ws), 'section': None, 'chords': []}]
+            made_text = True
+            say('text z přepisu: %d slov' % len(ws))
         sync, stats, _ = compute_sync(lines, vocals, inst, lang=inp.get('lang', 'cs'), log=say, mix_path=audio)
         try:
             import torch
@@ -63,7 +70,10 @@ def handler(job):
             say('stopy nahrány')
         stats['seconds'] = round(time.time() - t0, 1)
         stats['log'] = log
-        return {'sync': sync, 'stats': stats}
+        res = {'sync': sync, 'stats': stats}
+        if made_text:
+            res['lines'] = lines
+        return res
     finally:
         shutil.rmtree(work, ignore_errors=True)
 

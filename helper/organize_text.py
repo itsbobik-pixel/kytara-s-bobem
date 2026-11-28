@@ -185,6 +185,83 @@ def organize(lines, sync):
     return out_l, sync, info
 
 
+# ---------------------------------------------------------------- 4. části z nahrávky (SongFormer)
+SF_MAP = {'intro': 'intro', 'verse': 'verse', 'pre-chorus': 'pre', 'chorus': 'chorus', 'bridge': 'bridge',
+          'inst': 'inter', 'outro': 'outro'}
+
+
+def _norm_lines(lines):
+    return [' '.join(re.sub(r'[^\w\s]', ' ', unicodedata.normalize('NFC', (l.get('text') or '').lower())).split())
+            for l in lines]
+
+
+def _similar(a, b):
+    return len(a) >= 8 and len(b) >= 8 and difflib.SequenceMatcher(None, a, b).ratio() >= 0.75
+
+
+def apply_parts(lines, sync):
+    """Štítky částí podle sync.parts ze SongFormeru (hranice z hudby) + kontrola textem:
+    blok bez zpěvu = intro / mezihra / outro podle polohy, opakující se text = refrén,
+    refrén bez opakování = sloka, bridge hned před slokou = sloka. Vrátí (nové lines, info)."""
+    parts = [p for p in (sync.get('parts') or []) if p[0] != 'silence']
+    if not parts:
+        return lines, None
+    lines = json.loads(json.dumps(lines))
+    sl = (sync.get('lines') or []) + [{}] * len(lines)
+    times, sung, last = [], [], 0.0
+    for i, l in enumerate(lines):
+        s = sl[i] or {}
+        ts = [w[2] for w in s.get('w') or []] + [c[1] for c in s.get('c') or []]
+        last = min(ts) if ts else last
+        times.append(last)
+        sung.append(bool((l.get('text') or '').strip() and s.get('w')))
+    if not any(sung):
+        return lines, None
+    first, lastsung = sung.index(True), len(sung) - 1 - sung[::-1].index(True)
+    def part_of(t):
+        t += 0.5
+        for k, (lab, a, b) in enumerate(parts):
+            if t < b: return k
+        return len(parts) - 1
+    pidx = [part_of(t) for t in times]
+    norm = _norm_lines(lines)
+    blocks, i = [], 0
+    while i < len(lines):
+        j = i
+        while j < len(lines) and pidx[j] == pidx[i]: j += 1
+        blocks.append([i, j, parts[pidx[i]][0]]); i = j
+    # opakování textu: řádek se objeví (skoro stejně) i jinde; pro povýšení na refrén se počítá jen
+    # shoda s řádky v blocích, které SongFormer označil jako refrén
+    chorus_lines = [k for a, e, lab in blocks if lab == 'chorus' for k in range(a, e) if sung[k]]
+    rep = [any(abs(k - m) >= 2 and _similar(norm[k], norm[m]) for m in range(len(lines)) if sung[m]) for k in range(len(lines))]
+    rep_ch = [any(m != k and _similar(norm[k], norm[m]) for m in chorus_lines) for k in range(len(lines))]
+    any_rep = any(r for r, sg in zip(rep, sung) if sg)
+    for b in blocks:
+        a, e, lab = b
+        sg = [k for k in range(a, e) if sung[k]]
+        if not sg:
+            b[2] = 'intro' if e <= first else 'outro' if a > lastsung else 'inter'
+            continue
+        lab = SF_MAP.get(lab, 'verse')
+        if lab == 'inter': lab = 'verse'
+        frac = sum(rep[k] for k in sg) / len(sg)
+        if lab in ('verse', 'bridge', 'pre') and sum(rep_ch[k] for k in sg) / len(sg) >= 0.6: lab = 'chorus'
+        elif lab == 'chorus' and frac == 0 and any_rep: lab = 'verse'
+        b[2] = lab
+    for k in range(len(blocks) - 1):
+        if blocks[k][2] == 'bridge' and blocks[k + 1][2] == 'verse':
+            blocks[k][2] = 'verse'
+    prev = None
+    for l in lines:
+        l['section'] = None
+    for a, e, lab in blocks:
+        if lab != prev:
+            lines[a]['section'] = lab
+        prev = lab
+    info = [[lab, round(times[a], 1)] for a, e, lab in blocks]
+    return lines, info
+
+
 # ---------------------------------------------------------------- ruční spuštění
 def main():
     from pathlib import Path
