@@ -234,6 +234,17 @@ class Queue:
                     (dest / f"{stem}.mp3").write_bytes(data)
                 except urllib.error.HTTPError:
                     pass
+            # text bez jediného akordu → návrh akordů z doprovodu (doladí se v továrně)
+            try:
+                from auto_chords import needs_chords, run as auto_chords
+                if needs_chords(cur.get("lines") or []) and (dest / "no_vocals.mp3").exists():
+                    cur["lines"], cur["sync"], det, ci = auto_chords(cur["lines"], cur["sync"], str(dest / "no_vocals.mp3"))
+                    cur["key"] = {"root": det["key"][0], "minor": bool(det["key"][1])}
+                    sync = cur["sync"]
+                    self.rest("PATCH", f"songs?id=eq.{sid}", {"data": cur})
+                    print(f"   ♪ akordy z nahrávky: {ci['chords']} akordů, tónina {ci['key']}")
+            except Exception as ex:  # noqa: BLE001
+                print("   ♪ akordy z nahrávky selhaly:", ex)
             (dest / "sync.json").write_text(json.dumps(sync, ensure_ascii=False), encoding="utf-8")
             # přepis zpěvu (WhisperX) + statistiky – jen lokálně, pro diagnostiku nesedícího textu
             (dest / "stats.json").write_text(json.dumps(out.get("stats") or {}, ensure_ascii=False), encoding="utf-8")
