@@ -24,6 +24,7 @@ function h(tag, attrs = {}, ...kids) {
 
 // ---------- vlastní ikony (čárové SVG, barva podle textu) ----------
 const ICONS = {
+  craft: '<path d="M15 5l4 4L9.5 18.5 4.5 20l1.5-5z"/><path d="M13 7l4 4"/><circle cx="5.6" cy="7.2" r="1.7"/><path d="M7.3 7.2V2.8l3 1.2"/>',
   flag: '<path d="M6 22V3"/><path class="fl-cloth" d="M6 4h12l-3 4.5 3 4.5H6"/>',
   magnet: '<path d="M5 3h4v8a3 3 0 0 0 6 0V3h4v8a7 7 0 0 1-14 0z"/><path class="mg-tip" d="M5 3h4v4H5zM15 3h4v4h-4z"/>',
   headphones: '<path d="M4 15v-3a8 8 0 0 1 16 0v3"/><rect x="3" y="14" width="5" height="7" rx="2"/><rect x="16" y="14" width="5" height="7" rx="2"/>',

@@ -1102,5 +1102,11 @@ body.al-editing .al-yt { bottom: calc(var(--tl-h, 300px) + 12px); }   /* nad edi
 
 /* Request a song vedle + Přidat song */
 .hero-actions { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; }
-.fac-manual { display: inline-flex; align-items: center; gap: 5px; cursor: pointer; }
-.fac-manual input { margin: 0; cursor: pointer; }
+/* značka „ručně“ v továrně – na kraji vpravo, zapnutá = barevná */
+li .fac-manual { margin-left: auto; order: 99; display: inline-flex; align-items: center; gap: 6px; cursor: pointer; user-select: none;
+  font-size: 13px; font-weight: 700; padding: 5px 12px 5px 9px; border-radius: 999px; color: var(--muted); border: 1.5px dashed var(--line); transition: all .15s; }
+.fac-manual:hover { color: var(--d4); border-color: var(--d4); }
+.fac-manual .ico svg { width: 1.4em; height: 1.4em; }
+.fac-manual input { position: absolute; opacity: 0; width: 0; height: 0; }
+.fac-manual:has(input:checked) { color: var(--d4-ink); border: 1.5px solid transparent; background: linear-gradient(135deg, var(--d4), var(--d5)); box-shadow: 0 2px 8px rgba(139, 92, 246, .35); }
+.fac-manual:has(input:focus-visible) { outline: 2px solid var(--d4); outline-offset: 2px; }

@@ -72,12 +72,6 @@ function renderFactoryList() {
       window.KSB_SUPA?.jobStatus?.(s.id) ? h('span', { class: 'sl-pending' }, '⏳ připravuje se') : null,
       s.isPublic === false ? h('span', { class: 'fac-stage' }, 'soukromý') : null,
       st === 'nosync' ? h('span', { class: 'fac-stage fac-nosync' }, 'bez časů') : null,
-      h('label', { class: 'fac-stage fac-manual', title: 'Jen moje značka: tohle udělám ručně' },
-        h('input', { type: 'checkbox', checked: !!s.manual, onchange: async e => {
-          const box = e.currentTarget, on = box.checked;
-          try { if (s.partial) await window.KSB_SUPA.ensureLoaded(s.id); s.manual = on; touch(s); }
-          catch { box.checked = !on; toast('Nepovedlo se uložit.'); }
-        } }), '✋ ručně'),
       s.approved === false ? h('button', {
         class: 'sl-approve', title: 'Schválit – uvidí ho všichni',
         onclick: async () => {
@@ -87,7 +81,13 @@ function renderFactoryList() {
       }, '✓ Schválit') : null,
       st !== 'nosync' ? h('a', { class: 'btn primary', href: '#tovarna-' + s.id }, st === 'done' ? 'Upravit' : 'Zpracovat')
         : h('a', { class: 'btn', href: '#play-' + s.id }, 'Otevřít'),
-      h('button', { class: 'btn', title: 'Smaže akordy, části a řádky bez textu – zůstane jen text a tónina, pak rovnou editor', onclick: () => manualReset(s) }, 'Manual')));
+      h('button', { class: 'btn', title: 'Smaže akordy, části a řádky bez textu – zůstane jen text a tónina, pak rovnou editor', onclick: () => manualReset(s) }, 'Manual'),
+      h('label', { class: 'fac-manual', title: 'Jen moje značka: tohle udělám ručně' },
+        h('input', { type: 'checkbox', checked: !!s.manual, onchange: async e => {
+          const box = e.currentTarget, on = box.checked;
+          try { if (s.partial) await window.KSB_SUPA.ensureLoaded(s.id); s.manual = on; touch(s); }
+          catch { box.checked = !on; toast('Nepovedlo se uložit.'); }
+        } }), ico('craft'), h('span', {}, 'ručně'))));
   }
   wrap.append(ul);
   app.append(wrap);
