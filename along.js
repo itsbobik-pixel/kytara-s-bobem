@@ -473,6 +473,7 @@ function renderAlongBody() {
         oninput: e => alSeek(+e.target.value),
       }),
       AL.lyrics ? null : capoControl(),
+      ...(AL.lyrics ? [] : chordEasyControls()),
       AL.hasStems && AL.sync?.yt && !AL.lyrics ? h('button', {
         class: 'tbtn', title: 'Přepnout, odkud hraje hudba. YouTube = tak, jak to slyší ostatní.',
         onclick: () => alSwitchSource(AL.engine === 'yt' ? 'wa' : 'yt'),
@@ -579,9 +580,17 @@ function renderAlongSheet(sheet) {
       const notes = () => h('span', { class: 'al-dance', 'aria-hidden': 'true' }, ...['♪', '♫', '♪', '♬'].map(n => h('i', {}, n)));
       el.classList.add('al-break');
       el.append(notes(), h('span', { class: 'al-break-name' }, name), notes(), funFor(song.id, funK++));
+      // ukazatel „za jak dlouho začne zpěv“ (jen když po této části ještě něco zpívá)
+      const nextSung = AL.model.lines.find(x => x.li > L.li && x.s != null && song.lines[x.li]?.text);
+      let bar = null;
+      if (nextSung && L.s != null) {
+        const first = !AL.model.lines.some(x => x.li < L.li && x.s != null && song.lines[x.li]?.text);
+        bar = { from: first ? 0 : L.s, to: nextSung.s, fill: h('i'), sec: h('span', { class: 'al-wait-sec' }) };
+        el.append(h('div', { class: 'al-wait', title: 'Za jak dlouho začne zpěv' }, h('div', { class: 'al-wait-track' }, bar.fill), bar.sec));
+      }
       el.addEventListener('click', () => { if (L.s != null) alJump(L.s); });
       sheet.append(el);
-      refs.lines[L.li] = { el, chars: [], L };
+      refs.lines[L.li] = { el, chars: [], L, bar };
       return;
     }
     const minPos = AL.lyrics ? 0 : line.chords.reduce((m, c) => Math.min(m, c.pos), 0);
@@ -751,6 +760,17 @@ function alTick(force) {
       if (Math.abs(r.top - innerHeight * 0.38) > 40) window.scrollTo({ top: target, behavior: force ? 'auto' : 'smooth' });
     }
     AL.lastLine = cur;
+  }
+  // Moving Lyrics: ukazatele u meziher (plní se, dokud nezačne zpěv)
+  if (AL.lyrics) for (const rr of AL.refs.lines) {
+    const b = rr && rr.bar;
+    if (!b) continue;
+    const p = Math.min(1, Math.max(0, (t - b.from) / Math.max(0.1, b.to - b.from)));
+    if (b.p === p) continue;
+    b.p = p;
+    b.fill.style.width = (p * 100).toFixed(1) + '%';
+    const left = b.to - t;
+    b.sec.textContent = p > 0 && p < 1 ? (left < 1 ? 'teď!' : 'zpěv za ' + Math.ceil(left) + ' s') : '';
   }
   // přebarvení po písmenkách v aktuálním řádku
   const r = cur >= 0 && AL.refs.lines[cur];

@@ -134,6 +134,7 @@ body::before { content: ""; position: fixed; inset: 0 0 auto; height: env(safe-a
 }
 .search:focus { border-color: var(--d3); }
 .lib-tools { display: flex; gap: 12px; align-items: center; margin-bottom: 22px; flex-wrap: wrap; }
+.search.sort { width: auto; max-width: 220px; cursor: pointer; color: inherit; font: inherit; }
 
 .grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(240px, 1fr)); gap: 16px; }
 .card {
@@ -960,6 +961,11 @@ body.al-editing .al-yt { bottom: calc(var(--tl-h, 300px) + 12px); }   /* nad edi
 .al-fun .fs { stroke: var(--ink); stroke-width: 4; stroke-linecap: round; fill: none; }
 .al-fun .fs circle { fill: var(--ink); }
 .line.al-break.cur .al-fun { opacity: 1; }
+.al-wait { flex-basis: 100%; display: flex; flex-direction: column; align-items: center; gap: 4px; margin-top: .3em; }
+.al-wait-track { width: min(420px, 80%); height: 8px; border-radius: 999px; background: color-mix(in srgb, var(--s-inter) 16%, transparent); overflow: hidden; }
+.al-wait-track i { display: block; height: 100%; width: 0; border-radius: inherit; background: linear-gradient(90deg, var(--d1), var(--d3), var(--d5), var(--d4)); transition: width .25s linear; }
+.al-wait-sec { font-size: .6em; font-weight: 700; letter-spacing: .04em; color: var(--muted); min-height: 1.2em; }
+.line.al-break.cur .al-wait-sec { color: var(--ink); }
 .al-fun svg * { animation-play-state: paused !important; }
 .line.al-break.cur .al-fun svg * { animation-play-state: running !important; }
 .al-fun .fb { animation: fn-bob .6s ease-in-out infinite; }

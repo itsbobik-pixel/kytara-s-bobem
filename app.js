@@ -690,7 +690,7 @@ function render() {
   route = parseHash();
   if (route.view !== 'along' && typeof alongStop === 'function') alongStop();
   if (prevView !== route.view) window.scrollTo(0, 0);
-  if (route.id !== historyFor || route.mode === 'edit') { viewShift = 0; viewCapo = 0; }   // transpozice ani kapo se nepřenáší
+  if (route.id !== historyFor || route.mode === 'edit') { viewShift = 0; viewCapo = 0; viewNoBarre = false; }   // transpozice ani kapo se nepřenáší
   if (route.view === 'along') viewShift = 0;   // play-along je vždy v tónině nahrávky (kapo zůstává)
   if (route.id !== historyFor) { undoStack = []; redoStack = []; historyFor = route.id || null; selection = null; caret = null; expandedRefs = new Set(); }
   const loadingSong = '<div class="wrap"><div class="empty"><div class="big-emoji">🎸</div><h2>Načítám song…</h2></div></div>';
@@ -836,6 +836,9 @@ function renderAccount() {
 // =========================================================
 const CARD_COLORS = ['--d0', '--d3', '--d4', '--d5', '--d6', '--d1', '--d2'];
 let searchQ = '';
+// řazení seznamu (pamatuje si prohlížeč)
+const SORTS = { artist: 'Interpret A–Z', title: 'Název A–Z', new: 'Nejnovější', old: 'Nejstarší' };
+let sortBy = (() => { try { const v = localStorage.getItem('ksb.sort'); return SORTS[v] ? v : 'artist'; } catch { return 'artist'; } })();
 
 // hotový song = veřejný a schválený; ostatní jsou pro admina jen v továrně
 const isReady = s => s.isPublic !== false && s.approved !== false;
@@ -915,7 +918,11 @@ function renderLibrary() {
   const withSide = !favOnly && !playlist;
   const wideSide = withSide && SIDE_MQ.matches;   // široká obrazovka = panel úplně na pravém okraji
   const side = withSide ? h('aside', { id: 'libSide', class: 'lib-side' + (wideSide ? ' edge' : ''), 'aria-label': 'Nově přidané a nejoblíbenější' }) : null;
-  wrap.append(h('div', { class: 'lib-tools' }, search), withSide && !wideSide ? h('div', { class: 'lib-cols' }, grid, side) : grid);
+  const sortSel = playlist ? null : h('select', {
+    class: 'search sort', 'aria-label': 'Seřadit', title: 'Seřadit písničky',
+    onchange: e => { sortBy = e.target.value; try { localStorage.setItem('ksb.sort', sortBy); } catch {} fillGrid(); },
+  }, ...Object.entries(SORTS).map(([v, t]) => h('option', { value: v, selected: v === sortBy }, '↕ ' + t)));
+  wrap.append(h('div', { class: 'lib-tools' }, search, sortSel), withSide && !wideSide ? h('div', { class: 'lib-cols' }, grid, side) : grid);
 
   const cz = new Intl.Collator('cs', { sensitivity: 'base' });
   // admin má nehotové (neschválené / soukromé) songy jen v továrně
@@ -923,8 +930,14 @@ function renderLibrary() {
   function fillGrid() {
     grid.innerHTML = '';
     const q = searchQ.trim().toLowerCase();
-    const list = (playlist ? playlist.songs.map(id => songs.find(s => s.id === id)).filter(Boolean) : [...songs]
-      .sort((a, b) => cz.compare(a.artist || '', b.artist || '') || cz.compare(a.title || '', b.title || '')))
+    const byArtist = (a, b) => cz.compare(a.artist || '', b.artist || '') || cz.compare(a.title || '', b.title || '');
+    const cmp = {
+      artist: byArtist,
+      title: (a, b) => cz.compare(a.title || '', b.title || '') || byArtist(a, b),
+      new: (a, b) => (b.created || 0) - (a.created || 0) || byArtist(a, b),
+      old: (a, b) => (a.created || 0) - (b.created || 0) || byArtist(a, b),
+    }[sortBy] || byArtist;
+    const list = (playlist ? playlist.songs.map(id => songs.find(s => s.id === id)).filter(Boolean) : [...songs].sort(cmp))
       .filter(s => playlist || !hideUnready || isReady(s))
       .filter(s => !favOnly || isFav(s.id))
       .filter(s => !q || (s.title + ' ' + (s.artist || '') + ' ' + (s.author || '')).toLowerCase().includes(q));
@@ -1548,6 +1561,7 @@ function renderEditor() {
       }, stepLabel(viewShift)),
       h('button', { onclick: () => transpose(1), 'aria-label': 'Transponovat nahoru' }, '+')),
     play && capoControl(),
+    ...(play ? chordEasyControls() : []),
     play && h('div', { class: 'tgroup', title: 'Velikost písma' },
       h('button', { onclick: () => setFont(-1) }, 'A−'),
       h('button', {
@@ -2189,21 +2203,89 @@ function capoControl() {
     h('button', { class: 'tr-val moved', onclick: e => openCapoPicker(e.currentTarget), title: 'Jiná varianta / vypnout' }, `Kapo ${viewCapo}`),
     h('button', { onclick: () => setCapo(viewCapo + 1), 'aria-label': 'O pražec výš' }, '+'));
 }
+/* Zjednodušit / Bez barré – taky jen pro zobrazení (jako transpozice a kapo) */
+let viewSimple = (() => { try { return localStorage.getItem('ksb.simple') === '1'; } catch { return false; } })();
+let viewNoBarre = false;
+const simpleQ = q => ({ dim: 'dim', min: 'm', maj: '' })[triadType(q)];
+// tvary bez barré (otevřené akordy); klíč „tón:kvalita“
+const OPEN_CHORDS = new Set([
+  '0:', '0:7', '0:maj7', '0:add9', '0:sus2', '0:sus4', '0:6',
+  '2:', '2:m', '2:7', '2:m7', '2:maj7', '2:sus2', '2:sus4', '2:6',
+  '4:', '4:m', '4:7', '4:m7', '4:sus4', '4:sus2', '4:6',
+  '7:', '7:7', '7:maj7', '7:sus4', '7:6', '7:add9',
+  '9:', '9:m', '9:7', '9:m7', '9:maj7', '9:sus2', '9:sus4', '9:6', '9:add9',
+  '5:maj7', '11:m7', '11:7',
+]);
+// náhrady za barré: F → Fmaj7, Bm → Bm7 (x20202), B → B7, Fadd9/F6… → Fmaj7
+const BARRE_SUB = { '5:': 'maj7', '11:m': 'm7', '11:': '7' };
+const isOpen = c => OPEN_CHORDS.has(mod(c.root) + ':' + (c.q || ''));
+function noBarreChord(c) {
+  if (isOpen(c)) return c;
+  const sq = simpleQ(c.q || '');
+  const s = { ...c, q: sq, bass: null };
+  if (isOpen(s)) return s;
+  const sub = BARRE_SUB[mod(c.root) + ':' + sq];
+  return sub ? { ...s, q: sub } : c;
+}
+/** varianty kapodastru pro „Bez barré“: kolik akordů jde hrát bez barré */
+function noBarreOptions(song) {
+  const all = song.lines.flatMap(l => l.chords).map(c => ({ root: mod(c.root + viewShift), q: c.q || '' }));
+  const opts = [];
+  for (let capo = 0; capo <= 7; capo++) {
+    const open = all.length ? all.filter(c => isOpen(noBarreChord({ root: mod(c.root - capo), q: c.q }))).length / all.length : 1;
+    opts.push({ capo, open, score: open - capo * 0.03 });
+  }
+  return opts.sort((a, b) => b.score - a.score);
+}
+function toggleSimple() {
+  viewSimple = !viewSimple;
+  try { localStorage.setItem('ksb.simple', viewSimple ? '1' : '0'); } catch {}
+  rerenderView();
+}
+function openNoBarre(anchor) {
+  if (popJustClosed === anchor) { popJustClosed = null; return; }
+  const song = current();
+  const pct = o => `${Math.round(o.open * 100)} % akordů bez barré`;
+  const best = noBarreOptions(song)[0];
+  const none = noBarreOptions(song).find(o => o.capo === 0);
+  const opt = (label, sub, on, fn) => h('button', { class: 'capo-opt' + (on ? ' on' : ''), onclick: () => { closePopover(); fn(); } },
+    h('b', {}, label), h('small', {}, sub));
+  openPopover(anchor, h('div', { class: 'capo-pick' },
+    h('h5', {}, 'Bez barré – máš kapodastr?'),
+    opt('Ano, mám kapo', best.capo ? `Kapo ${best.capo} · ${pct(best)}` : `kapo není potřeba · ${pct(best)}`, viewNoBarre && viewCapo > 0,
+      () => { viewNoBarre = true; viewCapo = best.capo; rerenderView(); }),
+    opt('Nemám', `jen náhrady (F → Fmaj7, Bm → Bm7…) · ${pct(none)}`, viewNoBarre && !viewCapo,
+      () => { viewNoBarre = true; viewCapo = 0; rerenderView(); }),
+    viewNoBarre ? opt('Vypnout', 'zpátky původní akordy', false, () => { viewNoBarre = false; viewCapo = 0; rerenderView(); }) : null));
+}
+/** tlačítka Zjednodušit a Bez barré (lišta při hraní a v play-along) */
+function chordEasyControls() {
+  return [
+    h('button', { class: 'tbtn' + (viewSimple ? ' on' : ''), title: 'Zjednodušit akordy na základní (Am7 → Am, Cmaj7 → C, G/B → G) – jen pro zobrazení', onclick: toggleSimple }, 'Zjednodušit'),
+    h('button', { class: 'tbtn' + (viewNoBarre ? ' on' : ''), title: 'Akordy bez barré – s kapodastrem nebo náhradami (F → Fmaj7, Bm → Bm7)', onclick: e => openNoBarre(e.currentTarget) }, 'Bez barré'),
+  ];
+}
 const viewCache = new WeakMap();
 /** písnička tak, jak se má zobrazit (s posunem pro zobrazení) – NEUKLÁDAT, jen číst */
 function viewSong(song) {
   const eff = viewShift - viewCapo;   // transpozice a kapodastr dohromady
-  if (!song || !eff) return song;
+  const mode = eff + ':' + (viewSimple ? 's' : '') + (viewNoBarre ? 'b' : '');
+  if (!song || (!eff && !viewSimple && !viewNoBarre)) return song;
   const c = viewCache.get(song);
-  if (c && c.shift === eff && c.lines === song.lines && c.updated === song.updated) return c.v;
-  const sh = ch => ({ ...ch, root: mod(ch.root + eff), bass: ch.bass == null ? ch.bass : mod(ch.bass + eff) });
+  if (c && c.shift === mode && c.lines === song.lines && c.updated === song.updated) return c.v;
+  const sh = ch => {
+    let r = { ...ch, root: mod(ch.root + eff), bass: ch.bass == null ? ch.bass : mod(ch.bass + eff) };
+    if (viewSimple) r = { ...r, q: simpleQ(r.q || ''), bass: null };
+    if (viewNoBarre) r = noBarreChord(r);
+    return r;
+  };
   const v = {
     ...song,
     key: { ...song.key, root: mod(song.key.root + eff) },
     lines: song.lines.map(l => ({ ...l, chords: l.chords.map(sh) })),
     custom: (song.custom || []).map(sh),
   };
-  viewCache.set(song, { shift: eff, lines: song.lines, updated: song.updated, v });
+  viewCache.set(song, { shift: mode, lines: song.lines, updated: song.updated, v });
   return v;
 }
 const FONT_DEFAULT = 19;
