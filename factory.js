@@ -80,6 +80,12 @@ function renderFactoryList() {
           catch { toast('Schválení se nepovedlo, zkus to znovu.'); }
         },
       }, '✓ Schválit') : null,
+      h('label', { class: 'fac-stage fac-manual', title: 'Ručně: fronta pak nesáhne na text ani akordy – jen spočítá časy' },
+        h('input', { type: 'checkbox', checked: !!s.manual, onchange: async e => {
+          const on = e.currentTarget.checked;
+          try { if (s.partial) await window.KSB_SUPA.ensureLoaded(s.id); s.manual = on; touch(s); toast(on ? '✋ Ručně – text a akordy zůstanou, jak je napíšeš' : 'Automatika zase zapnutá'); }
+          catch { e.target.checked = !on; toast('Nepovedlo se uložit.'); }
+        } }), '✋ ručně'),
       st !== 'nosync' ? h('a', { class: 'btn primary', href: '#tovarna-' + s.id }, st === 'done' ? 'Upravit' : 'Zpracovat')
         : h('a', { class: 'btn', href: '#play-' + s.id }, 'Otevřít')));
   }

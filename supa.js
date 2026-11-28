@@ -23,7 +23,8 @@ window.KSB_SUPA = (() => {
     title: (s.title || '').slice(0, 200),
     artist: (s.artist || '').slice(0, 200),
     is_public: s.isPublic !== false,
-    data: { key: s.key, baseKey: s.baseKey || null, capo: s.capo || 0, lines: s.lines, custom: s.custom || [], sync: s.sync || null },
+    data: { key: s.key, baseKey: s.baseKey || null, capo: s.capo || 0, lines: s.lines, custom: s.custom || [], sync: s.sync || null,
+      ...(s.lang ? { lang: s.lang } : {}), ...(s.manual ? { manual: true } : {}) },
   });
   // Seznam stahuje jen názvy (šetří přenos dat); celá písnička se načte až při otevření.
   // Nenačtená písnička má partial: true a NIKDY se neukládá (jinak by se v databázi přepsala prázdnou).
@@ -48,6 +49,8 @@ window.KSB_SUPA = (() => {
     lines: Array.isArray(r.data?.lines) ? r.data.lines : [],
     custom: r.data?.custom || [],
     sync: r.data?.sync || null,
+    lang: r.data?.lang || null,
+    manual: !!r.data?.manual,
     updated: Date.parse(r.updated_at) || 0,
     created: Date.parse(r.created_at) || 0,
     owner: r.owner,
