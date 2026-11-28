@@ -139,6 +139,8 @@ body::before { content: ""; position: fixed; inset: 0 0 auto; height: env(safe-a
 .lib-sort button:hover { color: var(--ink); }
 .lib-sort button.on { background: linear-gradient(90deg, var(--d0), var(--d5), var(--d4)); color: #fff; box-shadow: 0 2px 8px color-mix(in srgb, var(--d5) 35%, transparent); }
 .lib-sort button:active { transform: scale(.95); }
+.lib-foot { margin: 40px 0 10px; text-align: center; font-size: 13px; color: var(--muted); }
+.lib-foot a { color: inherit; }
 
 .grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(240px, 1fr)); gap: 16px; }
 .card {

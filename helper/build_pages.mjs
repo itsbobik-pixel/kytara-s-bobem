@@ -135,7 +135,7 @@ ${jsonld ? `  <script type="application/ld+json">${JSON.stringify(jsonld).replac
 <body>
   <header class="top"><a class="logo" href="/">playalong<b>.cz</b></a><nav><a href="/pisen/">Všechny písničky</a><a href="/">Zpěvník</a></nav></header>
 ${body}
-  <footer>playalong.cz – společný zpěvník s akordy a play-along. Texty písní jsou jen v aplikaci.</footer>
+  <footer>playalong.cz – společný zpěvník s akordy a play-along. Texty písní jsou jen v aplikaci. · <a href="/autorska-prava/">Autorská práva a nahlášení obsahu</a></footer>
 </body>
 </html>
 `;
@@ -250,6 +250,7 @@ const newest = songs.reduce((m, s) => (s.updated_at > m ? s.updated_at : m), '20
 const urls = [
   { loc: `${SITE}/`, lastmod: day(newest), freq: 'weekly', pri: '1.0' },
   { loc: `${SITE}/pisen/`, lastmod: day(newest), freq: 'weekly', pri: '0.8' },
+  { loc: `${SITE}/autorska-prava/`, lastmod: '2026-11-28', freq: 'yearly', pri: '0.3' },
   ...songs.map(s => ({ loc: `${SITE}/pisen/${s.slug}/`, lastmod: day(s.updated_at), freq: 'monthly', pri: '0.7' })),
 ];
 write(path.join(ROOT, 'sitemap.xml'), `<?xml version="1.0" encoding="UTF-8"?>

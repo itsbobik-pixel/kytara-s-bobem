@@ -930,6 +930,7 @@ function renderLibrary() {
       },
     }, t)));
   wrap.append(h('div', { class: 'lib-tools' }, search, sortSel), withSide && !wideSide ? h('div', { class: 'lib-cols' }, grid, side) : grid);
+  wrap.append(h('footer', { class: 'lib-foot' }, h('a', { href: '/autorska-prava/' }, 'Autorská práva a nahlášení obsahu'), ' · ', h('a', { href: 'mailto:info@playalong.cz' }, 'info@playalong.cz')));
 
   const cz = new Intl.Collator('cs', { sensitivity: 'base' });
   // admin má nehotové (neschválené / soukromé) songy jen v továrně
