@@ -270,3 +270,73 @@ alter table public.song_requests add column if not exists notified_at timestampt
 -- kdo o song požádal (vyplní trigger song_requests_requester z auth.users: přezdívka + e-mail; vidí jen admin a žadatel)
 alter table public.song_requests add column if not exists requester_name text;
 alter table public.song_requests add column if not exists requester_email text;
+
+-- =========================================================
+--  Počítadlo návštěv (30. 11. 2026) – bez cookies, IP se neukládá,
+--  jen denní otisk md5(IP | prohlížeč | den | tajná sůl). Admin se nepočítá.
+-- =========================================================
+create table if not exists public.visit_salt (id int primary key default 1 check (id = 1), salt text not null);
+insert into public.visit_salt (salt) values (encode(gen_random_bytes(24), 'hex')) on conflict do nothing;
+alter table public.visit_salt enable row level security;
+revoke all on public.visit_salt from anon, authenticated;
+
+create table if not exists public.visits (
+  id bigserial primary key,
+  at timestamptz not null default now(),
+  day date not null default (now() at time zone 'Europe/Prague')::date,
+  visitor text not null,
+  view text not null,
+  song_id text,
+  ref text,
+  country text,
+  mobile boolean not null default false
+);
+create index if not exists visits_day on public.visits (day);
+alter table public.visits enable row level security;
+revoke all on public.visits from anon, authenticated;
+
+create or replace function public.log_visit(p_view text, p_song text default null, p_ref text default null)
+returns void language plpgsql security definer set search_path = public as $$
+declare
+  hdr json := coalesce(nullif(current_setting('request.headers', true), '')::json, '{}'::json);
+  ip text := coalesce(hdr->>'cf-connecting-ip', split_part(hdr->>'x-forwarded-for', ',', 1), '');
+  ua text := coalesce(hdr->>'user-agent', '');
+  d date := (now() at time zone 'Europe/Prague')::date;
+  v text;
+begin
+  if public.is_admin() then return; end if;
+  if ua ~* '(bot|crawl|spider|slurp|headless|lighthouse|preview|python|curl|wget)' then return; end if;
+  v := left(md5(ip || '|' || ua || '|' || d::text || '|' || (select salt from public.visit_salt)), 16);
+  if (select count(*) from public.visits where day = d and visitor = v) >= 300 then return; end if;
+  insert into public.visits (day, visitor, view, song_id, ref, country, mobile)
+  values (d, v, left(coalesce(p_view, '?'), 20), left(p_song, 40), left(p_ref, 120), left(hdr->>'cf-ipcountry', 2),
+          ua ~* '(mobile|android|iphone|ipad)');
+end $$;
+revoke all on function public.log_visit(text, text, text) from public;
+grant execute on function public.log_visit(text, text, text) to anon, authenticated;
+
+-- přehled pro admina (Továrna → 📊 Návštěvy)
+create or replace function public.visit_stats(p_days int default 30)
+returns json language plpgsql security definer set search_path = public as $$
+declare since date := (now() at time zone 'Europe/Prague')::date - (greatest(1, least(p_days, 365)) - 1);
+begin
+  if not public.is_admin() then raise exception 'jen admin'; end if;
+  return json_build_object(
+    'days', (select coalesce(json_agg(x order by x.day), '[]') from (
+       select day, count(distinct visitor) visitors, count(*) views, count(distinct visitor) filter (where mobile) mobile
+       from visits where day >= since group by day) x),
+    'total', (select count(distinct visitor || day::text) from visits where day >= since),
+    'songs', (select coalesce(json_agg(x), '[]') from (
+       select v.song_id, s.artist, s.title, count(distinct v.visitor || v.day::text) visitors,
+              count(*) filter (where v.view = 'along') along, count(*) filter (where v.view = 'lyrics') lyrics, count(*) filter (where v.view = 'play') play
+       from visits v left join songs s on s.id = v.song_id
+       where v.day >= since and v.song_id is not null group by v.song_id, s.artist, s.title order by 4 desc, 5 desc limit 15) x),
+    'refs', (select coalesce(json_agg(x), '[]') from (
+       select ref, count(distinct visitor || day::text) visitors from visits where day >= since and ref is not null and ref <> ''
+       group by ref order by 2 desc limit 10) x),
+    'countries', (select coalesce(json_agg(x), '[]') from (
+       select coalesce(country, '?') country, count(distinct visitor || day::text) visitors from visits where day >= since
+       group by 1 order by 2 desc limit 8) x));
+end $$;
+revoke all on function public.visit_stats(int) from public;
+grant execute on function public.visit_stats(int) to authenticated;

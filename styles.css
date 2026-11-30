@@ -1110,3 +1110,19 @@ li .fac-manual { margin-left: auto; order: 99; display: inline-flex; align-items
 .fac-manual input { position: absolute; opacity: 0; width: 0; height: 0; }
 .fac-manual:has(input:checked) { color: var(--d4-ink); border: 1.5px solid transparent; background: linear-gradient(135deg, var(--d4), var(--d5)); box-shadow: 0 2px 8px rgba(139, 92, 246, .35); }
 .fac-manual:has(input:focus-visible) { outline: 2px solid var(--d4); outline-offset: 2px; }
+/* Smazat v továrně – úplně vpravo za značkou ručně */
+li .fac-del { order: 100; }
+/* Továrna – přehled návštěv */
+.fac-stats { margin: 16px 0 24px; padding: 14px 18px; border-radius: 14px; background: var(--surface); border: 1px solid var(--line); }
+.fac-stats h2 { margin: 0 0 10px; }
+.vs-nums { display: flex; gap: 28px; flex-wrap: wrap; }
+.vs-nums div { display: flex; flex-direction: column; }
+.vs-nums b { font-size: 28px; line-height: 1.1; background: linear-gradient(135deg, var(--d1), var(--d4)); -webkit-background-clip: text; background-clip: text; color: transparent; }
+.vs-nums span { font-size: 12px; color: var(--muted); }
+.vs-bars { display: flex; align-items: flex-end; gap: 3px; height: 56px; margin: 14px 0 6px; }
+.vs-bar { flex: 1; height: 100%; display: flex; align-items: flex-end; border-bottom: 1px solid var(--line); }
+.vs-bar i { display: block; width: 100%; min-height: 0; border-radius: 3px 3px 0 0; background: linear-gradient(180deg, var(--d4), var(--d1)); }
+.vs-cols { display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 12px 24px; }
+.vs-list h5 { margin: 8px 0 4px; font-size: 13px; color: var(--muted); }
+.vs-list ol { margin: 0; padding-left: 20px; font-size: 14px; }
+.vs-list small { color: var(--muted); }

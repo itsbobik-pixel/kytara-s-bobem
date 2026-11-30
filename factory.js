@@ -18,6 +18,7 @@ function renderFactoryList() {
   const wrap = h('div', { class: 'wrap factory' }, h('h1', {}, '🏭 Továrna'),
     h('p', { class: 'sub' }, 'Písničky, které ještě nejsou hotové: start, tempo (ťukání dob), časy akordů, Akordy after a schválení.'));
   if (!auth.admin) { wrap.append(h('p', {}, 'Jen pro admina.')); app.append(wrap); return; }
+  wrap.append(visitStatsBox());
   const order = { beats: 0, chords: 1, nosync: 2, done: 3 };
   const list = songs.filter(facWanted)
     .sort((a, b) => (order[stageOf(a)] - order[stageOf(b)]) || (a.title || '').localeCompare(b.title || '', 'cs'));
@@ -87,7 +88,8 @@ function renderFactoryList() {
           const box = e.currentTarget, on = box.checked;
           try { if (s.partial) await window.KSB_SUPA.ensureLoaded(s.id); s.manual = on; touch(s); }
           catch { box.checked = !on; toast('Nepovedlo se uložit.'); }
-        } }), ico('craft'), h('span', {}, 'ručně'))));
+        } }), ico('craft'), h('span', {}, 'ručně')),
+      h('button', { class: 'btn ghost fac-del', title: 'Smazat song (jde vrátit tlačítkem Zpět)', onclick: () => facDelete(s) }, ico('trash'), 'Smazat')));
   }
   wrap.append(ul);
   app.append(wrap);
@@ -95,6 +97,59 @@ function renderFactoryList() {
   const missing = songs.filter(s => s.partial && s.hasSync);
   if (missing.length && window.KSB_SUPA) Promise.all(missing.slice(0, 30).map(s => window.KSB_SUPA.ensureLoaded(s.id).catch(() => null)))
     .then(() => { if (route.view === 'factory') renderFactoryList(); });
+}
+
+// ---------- návštěvy (počítadlo bez cookies, Bob se nepočítá) ----------
+let visitCache = null;   // { at, data }
+function visitStatsBox() {
+  const box = h('div', { class: 'fac-stats' }, h('h2', {}, '📊 Návštěvy'), h('p', { class: 'sub' }, 'Načítám…'));
+  const fill = d => {
+    box.innerHTML = '';
+    const days = d.days || [];
+    const today = new Date().toLocaleDateString('sv-SE', { timeZone: 'Europe/Prague' });
+    const sumSince = n => { const lim = new Date(Date.now() - (n - 1) * 864e5).toLocaleDateString('sv-SE', { timeZone: 'Europe/Prague' });
+      return days.filter(x => x.day >= lim).reduce((a, x) => a + x.visitors, 0); };
+    const t = days.find(x => x.day === today);
+    box.append(h('h2', {}, '📊 Návštěvy'),
+      h('div', { class: 'vs-nums' },
+        h('div', {}, h('b', {}, String(t ? t.visitors : 0)), h('span', {}, 'dnes')),
+        h('div', {}, h('b', {}, String(sumSince(7))), h('span', {}, '7 dní')),
+        h('div', {}, h('b', {}, String(d.total || 0)), h('span', {}, '30 dní'))));
+    // sloupečky po dnech (30 dní)
+    const max = Math.max(1, ...days.map(x => x.visitors));
+    const bars = h('div', { class: 'vs-bars' });
+    for (let i = 29; i >= 0; i--) {
+      const day = new Date(Date.now() - i * 864e5).toLocaleDateString('sv-SE', { timeZone: 'Europe/Prague' });
+      const x = days.find(y => y.day === day);
+      const v = x ? x.visitors : 0;
+      bars.append(h('div', { class: 'vs-bar', title: `${new Date(day).toLocaleDateString('cs-CZ')}: ${v} lidí, ${x ? x.views : 0} zobrazení` },
+        h('i', { style: `height:${Math.round(v / max * 100)}%` })));
+    }
+    box.append(bars);
+    const list = (title, rows) => rows.length ? h('div', { class: 'vs-list' }, h('h5', {}, title), h('ol', {}, ...rows)) : null;
+    box.append(h('div', { class: 'vs-cols' },
+      list('Nejhranější songy', (d.songs || []).map(r => h('li', {},
+        h('a', { href: '#play-' + r.song_id }, r.title ? (r.artist ? r.artist + ' – ' : '') + r.title : r.song_id),
+        h('small', {}, ` ${r.visitors}×` + (r.along ? ` · play-along ${r.along}` : '') + (r.lyrics ? ` · lyrics ${r.lyrics}` : ''))))),
+      list('Odkud přišli', (d.refs || []).map(r => h('li', {}, r.ref, h('small', {}, ` ${r.visitors}×`)))),
+      list('Země', (d.countries || []).map(r => h('li', {}, r.country, h('small', {}, ` ${r.visitors}×`))))));
+    if (!d.total) box.append(h('p', { class: 'sub' }, 'Zatím nikdo (počítá se od 30. 11. 2026, tvoje návštěvy ne).'));
+  };
+  if (visitCache && Date.now() - visitCache.at < 60e3) fill(visitCache.data);
+  else window.KSB_SUPA?.visitStats?.(30).then(d => { visitCache = { at: Date.now(), data: d }; fill(d); },
+    () => { box.querySelector('.sub').textContent = 'Návštěvy se nepodařilo načíst.'; });
+  return box;
+}
+
+// smazání songu z továrny – nejdřív dočíst celý (aby šel vrátit), pak pryč ze seznamu (flush ho smaže v DB)
+async function facDelete(s) {
+  if (!confirm(`Smazat „${(s.artist ? s.artist + ' – ' : '') + (s.title || 'Bez názvu')}“?`)) return;
+  try { if (s.partial) s = await window.KSB_SUPA.ensureLoaded(s.id); } catch { toast('Song se nepodařilo načíst, nic jsem nesmazal.'); return; }
+  const idx = s ? songs.indexOf(s) : -1;
+  if (idx < 0) return;
+  songs = songs.filter(x => x !== s);
+  saveSongs(); renderFactoryList();
+  toast(`„${s.title}“ smazán`, 'Zpět', () => { songs.splice(Math.min(idx, songs.length), 0, s); saveSongs(); if (route.view === 'factory') renderFactoryList(); });
 }
 
 // ---------- panel průvodce (v play-alongu) ----------

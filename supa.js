@@ -153,7 +153,38 @@ window.KSB_SUPA = (() => {
     if (user) {
       const { data } = await sb.from('admins').select('user_id').eq('user_id', user.id).maybeSingle();
       auth.admin = !!data;
+      if (auth.admin) { try { localStorage.setItem('ksb.me', '1'); } catch {} }   // tenhle prohlížeč je Bobův → návštěvy nepočítat
     }
+  }
+
+  // ---------- počítadlo návštěv (bez cookies; server ukládá jen denní otisk, žádnou IP) ----------
+  const counted = new Set();
+  let refSent = false;
+  function trackVisit() {
+    let me = false;
+    try { me = localStorage.getItem('ksb.me') === '1'; } catch {}
+    if (me || auth.admin || navigator.webdriver) return;
+    const m = /^#(play|along|lyrics)-([A-Za-z0-9]+)$/.exec(location.hash);
+    const hash = location.hash;
+    if (!m && hash && hash !== '#' && hash !== '#oblibene') return;   // editor, továrna, účet… se nepočítají
+    const view = m ? m[1] : 'home', song = m ? m[2] : null, key = view + ':' + (song || '');
+    if (counted.has(key)) return;
+    counted.add(key);
+    // počítá se až po 4 s viditelné stránky (roboti, co stránku jen probliknou, se nepočítají)
+    setTimeout(() => {
+      if (location.hash !== hash || document.visibilityState !== 'visible' || auth.admin) { counted.delete(key); return; }
+      let ref = null;
+      if (!refSent) {
+        refSent = true;
+        try { const r = new URL(document.referrer); if (r.hostname && !/playalong\.cz$/.test(r.hostname)) ref = r.hostname.replace(/^www\./, ''); } catch {}
+      }
+      sb.rpc('log_visit', { p_view: view, p_song: song, p_ref: ref }).then(() => {}, () => {});
+    }, 4000);
+  }
+  async function visitStats(days = 30) {
+    const { data, error } = await sb.rpc('visit_stats', { p_days: days });
+    if (error) throw error;
+    return data;
   }
 
   const fits = new Map();      // song id → % slov textu nalezených v nahrávce (poslední hotová úloha)
@@ -654,5 +685,5 @@ window.KSB_SUPA = (() => {
     toast(`Nahrávám ${list.length} songů do zpěvníku`);
   }
 
-  return { init, schedule, openLogin, openNameModal, logout, signInAnon, saveNotation, setFav, topFavs: () => top, playlists: () => pls, loadPlaylists, createPlaylist, updatePlaylist, deletePlaylist, accountInfo, saveName, setPassword, requestJob, checkJob, jobStatus, jobFit, requestAlong, requests, requested, allRequests, dismissRequests, requestSong, songRequests: () => songReqs, dismissSongRequest, importLocal, ensureLoaded, loadAll, approve, saveNow };
+  return { init, schedule, openLogin, openNameModal, logout, signInAnon, saveNotation, setFav, topFavs: () => top, playlists: () => pls, loadPlaylists, createPlaylist, updatePlaylist, deletePlaylist, accountInfo, saveName, setPassword, requestJob, checkJob, jobStatus, jobFit, requestAlong, requests, requested, allRequests, dismissRequests, requestSong, songRequests: () => songReqs, trackVisit, visitStats, dismissSongRequest, importLocal, ensureLoaded, loadAll, approve, saveNow };
 })();

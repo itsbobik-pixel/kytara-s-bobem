@@ -686,6 +686,7 @@ function favToggle(on) {
 window.addEventListener('hashchange', render);
 
 function render() {
+  if (!auth.loading) window.KSB_SUPA?.trackVisit?.();
   closePopover();
   stopAutoscroll();
   armed = null;
