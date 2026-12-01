@@ -1126,3 +1126,12 @@ li .fac-del { order: 100; }
 .vs-list h5 { margin: 8px 0 4px; font-size: 13px; color: var(--muted); }
 .vs-list ol { margin: 0; padding-left: 20px; font-size: 14px; }
 .vs-list small { color: var(--muted); }
+
+/* kontrola akordů proti nahrávce: podezřelý akord (jen pro toho, kdo smí upravit) */
+.chord.al-warn { outline: 2.5px dashed #ff9f1c; outline-offset: 2px; }
+.tl-chord.al-warn { box-shadow: inset 0 -4px 0 #ff9f1c; }
+/* beta: tahání akordů přímo v textu play-alongu */
+.al-line .chord.al-grab { cursor: grab; touch-action: none; }
+.al-line .chord.al-dragging { opacity: .35; }
+.chord.al-ghost { position: fixed; z-index: 1000; pointer-events: none; transform: translate(-50%, -120%) scale(1.15); box-shadow: 0 6px 18px rgba(0,0,0,.3); }
+.al-line .c.al-drop { background: color-mix(in srgb, var(--d3) 45%, transparent); border-radius: 3px; box-shadow: inset 2px 0 0 var(--ink); }

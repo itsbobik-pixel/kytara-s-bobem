@@ -237,6 +237,18 @@ class Queue:
                     (dest / f"{stem}.mp3").write_bytes(data)
                 except urllib.error.HTTPError:
                     pass
+            # akordy od člověka → kontrola proti nahrávce: dorovnat na skutečný úder (pár desítek ms, vše na dobách)
+            # a označit akordy, kde změna v nahrávce není slyšet (sync.check). Hotových songů se netýká – jen nové úlohy.
+            try:
+                from auto_chords import needs_chords as _no_chords
+                from refine_chords import check as refine_chords
+                if not _no_chords(cur.get("lines") or []) and (dest / "no_vocals.mp3").exists() and cur["sync"].get("beats"):
+                    cur["sync"], ri = refine_chords(cur["lines"], cur["sync"], str(dest / "no_vocals.mp3"))
+                    sync = cur["sync"]
+                    self.rest("PATCH", f"songs?id=eq.{sid}", {"data": cur})
+                    print(f"   ✓ kontrola akordů: posun celé písně {ri['offsetMs']} ms, dorovnáno {ri['moved']}/{ri['chords']}, podezřelé {ri['warn']}")
+            except Exception as ex:  # noqa: BLE001
+                print("   ✓ kontrola akordů selhala:", ex)
             # text bez jediného akordu → návrh akordů z doprovodu (doladí se v továrně)
             try:
                 from auto_chords import needs_chords, run as auto_chords

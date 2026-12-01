@@ -488,6 +488,11 @@ function renderAlongBody() {
         class: 'tbtn' + (AL.sync.yt ? ' on' : ''), title: AL.sync.yt ? 'YouTube video k songu – klik pro změnu' : 'Přidat YouTube video, ať play-along funguje všem',
         onclick: e => openYtPopover(e.currentTarget),
       }, '▶ YouTube') : null,
+      editable && AL.sync && !AL.factory ? h('button', {
+        class: 'tbtn' + (AL.textDrag ? ' on' : ''), id: 'alTextDrag',
+        title: 'Beta: akordy jdou chytit myší přímo v textu a pustit na správnou slabiku (čas se vezme ze zpěvu a dá na nejbližší dobu, se Shiftem přesně)',
+        onclick: () => { AL.textDrag = !AL.textDrag; try { localStorage.setItem('ksb.along.textdrag', AL.textDrag ? '1' : '0'); } catch {} renderAlongBody(); },
+      }, '✋ Akordy v textu β') : null,
       editable && AL.sync && auth.admin ? h('a', {
         class: 'tbtn' + (AL.factory ? ' on' : ''), href: (AL.factory ? '#along-' : '#tovarna-') + song.id,
         title: AL.factory ? 'Schovat továrnu (zpět na play-along)' : 'Továrna: časy, tempo a akordy na časové ose',
@@ -607,6 +612,12 @@ function renderAlongSheet(sheet) {
       const c = !AL.lyrics && L.chords.find(x => x.pos === i);
       if (c) {
         const ce = h('span', { class: 'chord ' + degClass(c.ch.root, song.key) }, chordName(c.ch, song.key));
+        const wn = canEdit(current()) && chordWarn(L.li, i);
+        if (wn) { ce.classList.add('al-warn'); ce.title = wn; }
+        if (AL.textDrag && canEdit(current()) && !AL.factory) {
+          ce.classList.add('al-grab');
+          ce.addEventListener('pointerdown', e => alChordDrag(e, L, c, ce));
+        }
         span.append(ce);
         refs.chords.set(L.li + ':' + i, ce);
       }
@@ -614,6 +625,7 @@ function renderAlongSheet(sheet) {
     }
     // klik na slovo = skok na to místo
     el.addEventListener('click', e => {
+      if (Date.now() - (AL.dragEnd || 0) < 300) return;   // konec tažení akordu není klik
       const c = e.target.closest('.c');
       const w = c && L.words.find(x => x.k === +c.dataset.w);
       // u mezihry: klik na konkrétní akord = od toho akordu
@@ -962,6 +974,8 @@ function renderTimeline() {
     const L = AL.model.lines.find(x => x.li === c.li);
     const el = tlItem('chord', L, c, tlX(c.t), Math.max(18, tlX(next) - tlX(c.t) - 2), chordName(c.ch, song.key));
     el.classList.add(degClass(c.ch.root, song.key));
+    const wn = chordWarn(c.li, c.pos);
+    if (wn) { el.classList.add('al-warn'); el.title = wn; }
     if (AL.sel && AL.sel.li === c.li && AL.sel.pos === c.pos) el.classList.add('sel');
     if (AL.factory && typeof facIsNext === 'function' && facIsNext(c)) el.classList.add('fac-next');
     // úchyty: levý = začátek akordu, pravý = konec (= začátek dalšího akordu)
@@ -1407,6 +1421,104 @@ function relocatePost(L, c, t, song, src) {
   src.chords.sort((a, b) => a.pos - b.pos);
   if (AL.sel && AL.sel.li === L.li && AL.sel.pos !== undefined) AL.sel = { li: L.li, pos: chObj.pos };
   return true;
+}
+
+// ---------- kontrola akordů proti nahrávce (sync.check z fronty) + beta: tahání akordů přímo v textu ----------
+try { AL.textDrag = localStorage.getItem('ksb.along.textdrag') === '1'; } catch { AL.textDrag = false; }
+
+/** text varování u akordu (nebo '') – fronta označí akord, u kterého v nahrávce neslyší změnu */
+function chordWarn(li, pos) {
+  const w = AL.sync?.check?.warn?.find(x => x[0] === li && x[1] === pos);
+  if (!w) return '';
+  return w[2] != null
+    ? 'Kontrola nahrávky: změna akordu je slyšet spíš v ' + w[2].toFixed(2) + ' s – zkontroluj, jestli akord nemá být o dobu vedle'
+    : 'Kontrola nahrávky: tady změnu akordu neslyším – zkontroluj akord nebo jeho místo';
+}
+function dropWarn(li, pos) {
+  const ck = AL.sync?.check;
+  if (ck?.warn) ck.warn = ck.warn.filter(x => !(x[0] === li && x[1] === pos));
+}
+
+/** čas, kdy se zpívá znak pos řádku (před textem = dřív o půl doby za každé místo) */
+function letterTime(X, pos, line) {
+  const ws = X.words;
+  if (!ws.length) return null;
+  const b = AL.sync?.beats;
+  const bl = b?.length > 2 ? (b[b.length - 1] - b[0]) / (b.length - 1) : 0.5;
+  if (pos < 0) return ws[0].s - (bl / 2) * -pos;
+  if (pos >= line.text.length) return wordEnd(ws[ws.length - 1]);
+  for (const w of ws) if (pos >= w.pos && pos < w.pos + w.len) return w.s + (wordEnd(w) - w.s) * (pos - w.pos) / Math.max(1, w.len);
+  const after = ws.find(w => w.pos > pos);
+  return after ? after.s : wordEnd(ws[ws.length - 1]);
+}
+
+function alChordDrag(e, L, c, ce) {
+  if (e.button) return;
+  e.preventDefault();
+  e.stopPropagation();
+  const sx = e.clientX, sy = e.clientY;
+  let ghost = null, over = null;
+  const move = ev => {
+    if (!ghost) {
+      if (Math.hypot(ev.clientX - sx, ev.clientY - sy) < 5) return;
+      ghost = ce.cloneNode(true);
+      ghost.classList.add('al-ghost');
+      ghost.classList.remove('now');
+      document.body.append(ghost);
+      ce.classList.add('al-dragging');
+    }
+    ghost.style.left = ev.clientX + 'px';
+    ghost.style.top = ev.clientY + 'px';
+    const t = document.elementFromPoint(ev.clientX, ev.clientY)?.closest('.al-line .c');
+    const ok = t && AL.model.lines.find(x => x.li === +t.closest('.al-line').dataset.li)?.words.length ? t : null;
+    if (over !== ok) { over?.classList.remove('al-drop'); over = ok; over?.classList.add('al-drop'); }
+  };
+  const up = ev => {
+    window.removeEventListener('pointermove', move);
+    window.removeEventListener('pointerup', up);
+    window.removeEventListener('pointercancel', up);
+    over?.classList.remove('al-drop');
+    ce.classList.remove('al-dragging');
+    if (!ghost) return;
+    ghost.remove();
+    AL.dragEnd = Date.now();
+    if (over && ev.type === 'pointerup') alDropChord(L, c, +over.closest('.al-line').dataset.li, +over.dataset.i, ev.shiftKey);
+  };
+  window.addEventListener('pointermove', move);
+  window.addEventListener('pointerup', up);
+  window.addEventListener('pointercancel', up);
+}
+
+/** akord puštěný na znak pos řádku li: přesune se v textu a dostane čas toho znaku (na nejbližší dobu, se Shiftem přesně) */
+function alDropChord(L, c, li, pos, free) {
+  const song = current();
+  const src = song.lines[L.li], tl = song.lines[li];
+  const X = AL.model.lines.find(x => x.li === li);
+  if (!src || !tl || !X || !X.words.length) return;
+  if (li === L.li && pos === c.pos) return;
+  const chObj = src.chords.find(x => x.pos === c.pos);
+  if (!chObj) return;
+  if (tl.chords.some(x => x !== chObj && x.pos === pos)) { toast('Na tom místě už akord je'); return; }
+  let t = letterTime(X, pos, tl);
+  if (t == null) return;
+  if (!free && AL.sync.beats?.length) t = nearestBeat(t);
+  pushSyncUndo();
+  // ostatní akordy obou řádků si nejdřív uloží svůj čas (ať se nehnou)
+  for (const Y of [L, X]) {
+    const sl = AL.sync.lines[Y.li] || (AL.sync.lines[Y.li] = { w: [], c: [] });
+    for (const cc of Y.chords) if (cc.t != null && !sl.c.some(x => x[0] === cc.pos)) sl.c.push([cc.pos, r3(cc.t)]);
+  }
+  dropWarn(L.li, c.pos);
+  const srcSl = AL.sync.lines[L.li], tgtSl = AL.sync.lines[li];
+  srcSl.c = srcSl.c.filter(x => x[0] !== c.pos);
+  src.chords = src.chords.filter(x => x !== chObj);
+  chObj.pos = pos;
+  tl.chords.push(chObj);
+  tl.chords.sort((a, b) => a.pos - b.pos);
+  tgtSl.c.push([pos, r3(t)]);
+  commitSync();
+  renderAlongBody();
+  toast('Akord přesunut', 'Zpět', () => alUndo());
 }
 
 /** posun v datech: slovo (i s akordy nad ním), akord, nebo celý řádek */
