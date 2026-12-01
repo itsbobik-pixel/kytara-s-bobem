@@ -462,6 +462,21 @@ function guessKeyScored(lines) {
   return best;
 }
 
+/** Při vložení textu: akord musí být od předchozího aspoň o šířku jeho názvu + 2 (min. 3 písmenka),
+ *  jinak se v textu překrývají → posune se dál. Jen řádky s textem (mezihry mají akordy vedle sebe). */
+function spaceChords(lines, key) {
+  for (const l of lines) {
+    if (!l.text || l.chords.length < 2) continue;
+    const cs = [...l.chords].sort((a, b) => a.pos - b.pos);
+    for (let i = 1; i < cs.length; i++) {
+      const min = cs[i - 1].pos + Math.max(3, chordName(cs[i - 1], key).length + 2);
+      if (cs[i].pos < min) cs[i].pos = min;
+    }
+    l.chords = cs;
+  }
+  return lines;
+}
+
 /** Před AI: akordy nad řádky převede přesně náš parser (AI špatně počítá sloupce) → [Am] v textu, části jako [Refrén]. */
 function aiPrep(raw) {
   const lines = parseLyrics(raw);
@@ -1211,6 +1226,7 @@ function openSongModal(existing = null) {
     st.guess = guessKey(st.lines);
     const k = st.guess || { root: 7, minor: false };
     st.key = k.root; st.minor = k.minor;
+    spaceChords(st.lines, k);   // akordy přilepené k sobě by se v textu překrývaly
     st.step = 2;
     step2();
   }
