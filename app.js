@@ -1168,14 +1168,21 @@ function openSongModal(existing = null) {
     } }, '↶ Vrátit původní');
     const aiBtn = aiOn && h('button', { class: 'btn small', title: 'AI srovná text: části [Sloka]/[Refrén], akordy na správné slabiky, rozepíše opakování a smaže balast. Slova nemění.', onclick: async () => {
       if (!st.text.trim()) { toast('Nejdřív vlož nějaký text 🙂'); return; }
-      aiBtn.disabled = true; aiBtn.textContent = '✨ AI pracuje…'; aiMsg.textContent = '';
+      aiBtn.disabled = true; aiBtn.textContent = '✨ AI pracuje…'; aiMsg.textContent = 'Chvilku, AI čte text…'; text.readOnly = true;
+      const before = st.text;
       try {
-        const out = await window.KSB_SUPA.formatSong(aiPrep(st.text), st.title, st.artist);
-        st.textBefore = st.text; st.text = out; text.value = out;
+        // text se do okna vypisuje průběžně, jak ho AI píše
+        const res = await window.KSB_SUPA.formatSong(aiPrep(before), st.title, st.artist, part => {
+          text.value = part; text.scrollTop = text.scrollHeight; aiMsg.textContent = 'AI píše…';
+        });
+        st.textBefore = before; st.text = res.text; text.value = res.text; text.scrollTop = 0;
+        // interpret a název doplnit jen do prázdných políček
+        if (!st.artist.trim() && res.artist) { st.artist = res.artist; artist.value = res.artist; }
+        if (!st.title.trim() && res.title) { st.title = res.title; title.value = res.title; }
         aiUndo.style.display = ''; aiMsg.textContent = 'Hotovo – zkontroluj text a pokračuj.';
       } catch (e) {
-        console.warn('AI', e); aiMsg.textContent = '⚠ ' + e.message;
-      } finally { aiBtn.disabled = false; aiBtn.textContent = '✨ Uspořádat pomocí AI'; }
+        console.warn('AI', e); text.value = before; aiMsg.textContent = '⚠ ' + e.message;
+      } finally { text.readOnly = false; aiBtn.disabled = false; aiBtn.textContent = '✨ Uspořádat pomocí AI'; }
     } }, '✨ Uspořádat pomocí AI');
     modal.append(
       !existing && h('div', { class: 'steps' }, h('i', { class: 'on' }), h('i')),

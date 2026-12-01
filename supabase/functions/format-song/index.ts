@@ -11,6 +11,7 @@ const AI_PER_DAY = 30;
 const SYSTEM = `Převádíš text písničky s akordy do jednotného formátu pro zpěvník. Odpovíš JEN převedeným textem, bez úvodu, bez komentářů, bez \`\`\`.
 
 Formát:
+- Úplně první řádek odpovědi je vždy: "@@ Interpret | Název". Interpreta a název vezmi z vloženého textu (nadpis, "Interpret - Název" nahoře…) nebo ze zadání; když je tam nejsou, doplň je jen tehdy, když píseň podle textu bezpečně poznáš. Co nevíš, nech prázdné (např. "@@ | "). Řádky s interpretem a názvem pak už do textu písně nepiš.
 - Každá část začíná na samostatném řádku štítkem: [Intro], [Sloka], [Předrefrén], [Refrén], [Bridge], [Mezihra], [Sólo], [Outro]. Číslo sloky nepiš. Mezi částmi jeden prázdný řádek.
 - Akordy piš přímo do textu do hranatých závorek těsně před slabiku, na které zazní: "[Am]Když ti svoje [G]záda". Když byly akordy nad řádkem, umísti každý akord na to písmeno, nad kterým stál.
 - DŮLEŽITÉ: Akordy, které už stojí v textu v hranatých závorkách ([Am], [G7]…), jsou na správném místě. NIKDY je neposouvej, nemaž ani nepřidávej – nech je přesně mezi stejnými písmeny. Při rozepisování opakování je zkopíruj na stejná místa.
@@ -66,25 +67,36 @@ Deno.serve(async (req: Request) => {
 
   const head = [body.artist, body.title].filter(Boolean).join(" – ");
   const client = new Anthropic({ apiKey: key });
-  try {
-    const res = await client.messages.create({
-      model: "claude-haiku-5-5",
-      max_tokens: 16000,
-      output_config: { effort: "low" },
-      system: SYSTEM,
-      messages: [{ role: "user", content: (head ? `Písnička: ${head}\n\n` : "") + "Text k převedení:\n\n" + text }],
-    });
-    if (res.stop_reason === "refusal") return json({ error: "AI tenhle text odmítla zpracovat." }, 422);
-    if (res.stop_reason === "max_tokens") return json({ error: "Text je na AI moc dlouhý." }, 413);
-    let out = "";
-    for (const b of res.content) if (b.type === "text") out += b.text;
-    out = out.replace(/^```[a-z]*\n?|\n?```$/g, "").trim();
-    if (!out) return json({ error: "AI nic nevrátila." }, 502);
-    return json({ text: out, usage: { in: res.usage.input_tokens, out: res.usage.output_tokens } });
-  } catch (e) {
-    if (e instanceof Anthropic.AuthenticationError) return json({ error: "Klíč k AI nefunguje." }, 503);
-    if (e instanceof Anthropic.RateLimitError) return json({ error: "AI je teď vytížená, zkus to za chvíli." }, 429);
-    if (e instanceof Anthropic.APIError) return json({ error: `AI hlásí chybu ${e.status}.` }, 502);
-    return json({ error: "AI se nepodařilo zavolat." }, 502);
-  }
+  // odpověď posíláme průběžně (stream) – web text vypisuje, jak ho AI píše.
+  // Chyba během psaní přijde na konci jako "⟦CHYBA⟧zpráva".
+  const errMsg = (e: unknown) =>
+    e instanceof Anthropic.AuthenticationError ? "Klíč k AI nefunguje."
+    : e instanceof Anthropic.RateLimitError ? "AI je teď vytížená, zkus to za chvíli."
+    : e instanceof Anthropic.APIError ? `AI hlásí chybu ${e.status}.`
+    : "AI se nepodařilo zavolat.";
+  const enc = new TextEncoder();
+  const stream_ = new ReadableStream({
+    async start(ctrl) {
+      const send = (t: string) => ctrl.enqueue(enc.encode(t));
+      try {
+        const stream = client.messages.stream({
+          model: "claude-haiku-5-5",
+          max_tokens: 16000,
+          output_config: { effort: "low" },
+          system: SYSTEM,
+          messages: [{ role: "user", content: (head ? `Písnička: ${head}\n\n` : "") + "Text k převedení:\n\n" + text }],
+        });
+        for await (const ev of stream) {
+          if (ev.type === "content_block_delta" && ev.delta.type === "text_delta") send(ev.delta.text);
+        }
+        const fin = await stream.finalMessage();
+        if (fin.stop_reason === "refusal") send("⟦CHYBA⟧AI tenhle text odmítla zpracovat.");
+        else if (fin.stop_reason === "max_tokens") send("⟦CHYBA⟧Text je na AI moc dlouhý.");
+      } catch (e) {
+        send("⟦CHYBA⟧" + errMsg(e));
+      }
+      ctrl.close();
+    },
+  });
+  return new Response(stream_, { headers: { ...cors, "Content-Type": "text/plain; charset=utf-8", "Cache-Control": "no-cache" } });
 });

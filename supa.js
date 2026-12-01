@@ -569,14 +569,51 @@ window.KSB_SUPA = (() => {
   const requested = id => !!auth.user && requests(id).some(r => r.user_id === auth.user.id);
   const allRequests = () => reqs;
   /** převod vloženého textu přes AI (Edge Function format-song, Claude Haiku) → text ve formátu „Přidat song“ */
-  async function formatSong(text, title, artist) {
-    const { data, error } = await sb.functions.invoke('format-song', { body: { text, title, artist } });
-    if (error) {
+  async function formatSong(text, title, artist, onText) {
+    // odpověď chodí průběžně (stream) → onText(dosavadní text) se volá, jak AI píše
+    const { data: { session } } = await sb.auth.getSession();
+    let res;
+    try {
+      res = await fetch(cfg.supabaseUrl + '/functions/v1/format-song', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', apikey: cfg.supabaseKey, Authorization: 'Bearer ' + (session?.access_token || cfg.supabaseKey) },
+        body: JSON.stringify({ text, title, artist }),
+      });
+    } catch (_) { throw new Error('AI se nepodařilo zavolat. Zkontroluj připojení.'); }
+    if (!res.ok) {
       let msg = 'AI se nepodařilo zavolat.';
-      try { msg = (await error.context.json()).error || msg; } catch (_) {}
+      try { msg = (await res.json()).error || msg; } catch (_) {}
       throw new Error(msg);
     }
-    return data.text;
+    const ERR = '⟦CHYBA⟧';   // chyba během psaní přijde na konci jako ⟦CHYBA⟧zpráva
+    // první řádek „@@ Interpret | Název“ (jen dokud není celý, text neukazovat)
+    const meta = { artist: '', title: '' };
+    const clean = t => {
+      t = t.replace(/^```[a-z]*\n?/, '').replace(/\n?```\s*$/, '').replace(/^\s+/, '');
+      if (t.startsWith('@')) {
+        const nl = t.indexOf('\n');
+        if (nl < 0) return '';
+        const m = t.slice(0, nl).replace(/^@+\s*/, '').split('|');
+        meta.artist = (m[0] || '').trim(); meta.title = (m.slice(1).join('|') || '').trim();
+        t = t.slice(nl + 1).replace(/^\s*\n/, '');
+      }
+      return t;
+    };
+    const reader = res.body.getReader(), dec = new TextDecoder();
+    let out = '';
+    for (;;) {
+      const { value, done } = await reader.read();
+      if (done) break;
+      out += dec.decode(value, { stream: true });
+      const e = out.indexOf(ERR);
+      if (e < 0 && onText) onText(clean(out));
+    }
+    out += dec.decode();
+    const e = out.indexOf(ERR);
+    if (e >= 0) throw new Error(out.slice(e + ERR.length).trim() || 'AI se nepodařilo zavolat.');
+    out = clean(out).trim();
+    if (!out) throw new Error('AI nic nevrátila.');
+    return { text: out, artist: meta.artist, title: meta.title };
   }
 
   async function requestAlong(id, ytId) {
