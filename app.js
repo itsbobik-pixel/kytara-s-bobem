@@ -460,6 +460,25 @@ function guessKeyScored(lines) {
   return best;
 }
 
+/** Před AI: akordy nad řádky převede přesně náš parser (AI špatně počítá sloupce) → [Am] v textu, části jako [Refrén]. */
+function aiPrep(raw) {
+  const lines = parseLyrics(raw);
+  const key = guessKey(lines) || { root: 0, minor: false };
+  const out = [];
+  for (const l of lines) {
+    if (l.section) { if (out.length && out[out.length - 1] !== '') out.push(''); out.push('[' + secLabel(l.section) + ']'); }
+    if (!l.text && !l.chords.length) { if (!l.section) out.push(''); continue; }
+    if (!l.text) { out.push(l.chords.map(c => '[' + chordName(c, key) + ']').join(' ')); continue; }
+    let t = l.text;
+    [...l.chords].sort((a, b) => b.pos - a.pos).forEach(c => {
+      const p = Math.max(0, Math.min(t.length, c.pos));
+      t = t.slice(0, p) + '[' + chordName(c, key) + ']' + t.slice(p);
+    });
+    out.push(t);
+  }
+  return out.join('\n');
+}
+
 function songToText(song) {
   return song.lines.map(l => {
     const off = -Math.min(0, ...l.chords.map(c => c.pos));   // akordy před textem → odsadit text
@@ -1151,7 +1170,7 @@ function openSongModal(existing = null) {
       if (!st.text.trim()) { toast('Nejdřív vlož nějaký text 🙂'); return; }
       aiBtn.disabled = true; aiBtn.textContent = '✨ AI pracuje…'; aiMsg.textContent = '';
       try {
-        const out = await window.KSB_SUPA.formatSong(st.text, st.title, st.artist);
+        const out = await window.KSB_SUPA.formatSong(aiPrep(st.text), st.title, st.artist);
         st.textBefore = st.text; st.text = out; text.value = out;
         aiUndo.style.display = ''; aiMsg.textContent = 'Hotovo – zkontroluj text a pokračuj.';
       } catch (e) {
