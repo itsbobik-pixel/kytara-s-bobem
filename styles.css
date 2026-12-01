@@ -1149,3 +1149,6 @@ li .fac-del { order: 100; }
 .al-warnpop { max-width: 300px; }
 .al-warnpop .row { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
 .al-warn-btn { color: #c66a00; border-color: #ff9f1c !important; }
+/* ✨ AI v okně Přidat song */
+.ai-row { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: -4px 0 10px; }
+.ai-row .ai-msg { font-size: .88rem; color: var(--muted); }

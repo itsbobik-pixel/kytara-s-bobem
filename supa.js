@@ -562,6 +562,17 @@ window.KSB_SUPA = (() => {
   const requests = id => reqs.get(id) || [];
   const requested = id => !!auth.user && requests(id).some(r => r.user_id === auth.user.id);
   const allRequests = () => reqs;
+  /** převod vloženého textu přes AI (Edge Function format-song, Claude Haiku) → text ve formátu „Přidat song“ */
+  async function formatSong(text, title, artist) {
+    const { data, error } = await sb.functions.invoke('format-song', { body: { text, title, artist } });
+    if (error) {
+      let msg = 'AI se nepodařilo zavolat.';
+      try { msg = (await error.context.json()).error || msg; } catch (_) {}
+      throw new Error(msg);
+    }
+    return data.text;
+  }
+
   async function requestAlong(id, ytId) {
     if (!auth.user || auth.anon) throw new Error('login');
     schedule(0);
@@ -688,5 +699,5 @@ window.KSB_SUPA = (() => {
     toast(`Nahrávám ${list.length} songů do zpěvníku`);
   }
 
-  return { init, schedule, openLogin, openNameModal, logout, signInAnon, saveNotation, setFav, topFavs: () => top, playlists: () => pls, loadPlaylists, createPlaylist, updatePlaylist, deletePlaylist, accountInfo, saveName, setPassword, requestJob, checkJob, jobStatus, jobKind, jobFit, requestAlong, requests, requested, allRequests, dismissRequests, requestSong, songRequests: () => songReqs, trackVisit, visitStats, dismissSongRequest, importLocal, ensureLoaded, loadAll, approve, saveNow };
+  return { init, schedule, openLogin, openNameModal, logout, signInAnon, saveNotation, setFav, topFavs: () => top, playlists: () => pls, loadPlaylists, createPlaylist, updatePlaylist, deletePlaylist, accountInfo, saveName, setPassword, requestJob, checkJob, jobStatus, jobKind, jobFit, requestAlong, formatSong, requests, requested, allRequests, dismissRequests, requestSong, songRequests: () => songReqs, trackVisit, visitStats, dismissSongRequest, importLocal, ensureLoaded, loadAll, approve, saveNow };
 })();

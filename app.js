@@ -1141,6 +1141,23 @@ function openSongModal(existing = null) {
       oninput: e => (st.text = e.target.value),
     });
     text.value = st.text;
+    // ✨ AI: převede text z webu / PDF / s akordy nad řádky do našeho formátu (Edge Function format-song)
+    const aiOn = !existing && hasAccount() && !!window.KSB_SUPA?.formatSong;
+    const aiMsg = h('span', { class: 'ai-msg' });
+    const aiUndo = h('button', { class: 'btn ghost small', style: st.textBefore != null ? '' : 'display:none', onclick: () => {
+      st.text = st.textBefore; st.textBefore = null; text.value = st.text; aiUndo.style.display = 'none'; aiMsg.textContent = '';
+    } }, '↶ Vrátit původní');
+    const aiBtn = aiOn && h('button', { class: 'btn small', title: 'AI srovná text: části [Sloka]/[Refrén], akordy na správné slabiky, rozepíše opakování a smaže balast. Slova nemění.', onclick: async () => {
+      if (!st.text.trim()) { toast('Nejdřív vlož nějaký text 🙂'); return; }
+      aiBtn.disabled = true; aiBtn.textContent = '✨ AI pracuje…'; aiMsg.textContent = '';
+      try {
+        const out = await window.KSB_SUPA.formatSong(st.text, st.title, st.artist);
+        st.textBefore = st.text; st.text = out; text.value = out;
+        aiUndo.style.display = ''; aiMsg.textContent = 'Hotovo – zkontroluj text a pokračuj.';
+      } catch (e) {
+        console.warn('AI', e); aiMsg.textContent = '⚠ ' + e.message;
+      } finally { aiBtn.disabled = false; aiBtn.textContent = '✨ Uspořádat pomocí AI'; }
+    } }, '✨ Uspořádat pomocí AI');
     modal.append(
       !existing && h('div', { class: 'steps' }, h('i', { class: 'on' }), h('i')),
       h('h2', {}, existing ? 'Upravit text' : 'Nový song'),
@@ -1149,6 +1166,7 @@ function openSongModal(existing = null) {
         h('label', { class: 'field' }, h('span', {}, 'Název'), title),
         h('label', { class: 'field' }, h('span', {}, 'Interpret'), artist)),
       h('label', { class: 'field' }, h('span', {}, 'Text'), text),
+      aiOn && h('div', { class: 'ai-row' }, aiBtn, aiUndo, aiMsg),
       !existing && h('div', { class: 'hint' },
         '💡 Stačí holý text — akordy pak přetáhneš myší. Když vložíš text ', h('b', {}, 's akordy'),
         ' (nad řádky, nebo jako [Am]), poznám je a odhadnu tóninu.'),

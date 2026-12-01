@@ -1,0 +1,78 @@
+// Edge Function „format-song“: převede vložený text písničky (z webu, z PDF, s akordy nad řádky…)
+// do formátu, který umí přečíst „+ Přidat song“ (části [Sloka], akordy [Am] přímo v textu).
+// Klíč ANTHROPIC_API_KEY je jen v Supabase (Edge Functions → Secrets), nikdy ve webu.
+import "jsr:@supabase/functions-js/edge-runtime.d.ts";
+import Anthropic from "npm:@anthropic-ai/sdk";
+import { createClient } from "npm:@supabase/supabase-js@2";
+
+const MAX_CHARS = 20000;
+
+const SYSTEM = `Převádíš text písničky s akordy do jednotného formátu pro zpěvník. Odpovíš JEN převedeným textem, bez úvodu, bez komentářů, bez \`\`\`.
+
+Formát:
+- Každá část začíná na samostatném řádku štítkem: [Intro], [Sloka], [Předrefrén], [Refrén], [Bridge], [Mezihra], [Sólo], [Outro]. Číslo sloky nepiš. Mezi částmi jeden prázdný řádek.
+- Akordy piš přímo do textu do hranatých závorek těsně před slabiku, na které zazní: "[Am]Když ti svoje [G]záda". Když byly akordy nad řádkem, umísti každý akord na to písmeno, nad kterým stál.
+- Akord před začátkem zpívaného řádku dej na začátek řádku. Akordy bez textu (intro, mezihra, outro, sólo) napiš na samostatný řádek: "[Am] [G] [F] [G]".
+- Názvy akordů opiš přesně tak, jak jsou (H, B, Bb, Am7, C/G… neměň), jen odstraň závorky, kytarové hmaty a taby.
+
+Pravidla:
+- Slova písně NIKDY neměň, nepřidávej ani neopravuj (ani pravopis). Jen přesuň akordy a štítky.
+- Rozepiš všechna opakování: když je tam jen "[Ref.]", "R:", "Refrén 2x", "|: ... :|", "2x", "[2.]" apod., vypiš opakovanou část celou znovu tolikrát, kolikrát se zpívá – i s akordy, jak byly u prvního výskytu.
+- Smaž balast: reklamy, odkazy, poznámky webu, "Capo", tabulatury, časy titulků (00:01:02,000 -->), jména mluvčích, čísla řádků.
+- Když text nemá štítky částí, urči je sám: opakovaný blok = [Refrén], ostatní = [Sloka]. Když nevíš, dej [Sloka].
+- Když text nemá žádné akordy, žádné nevymýšlej – vrať jen text se štítky.
+- Jeden verš = jeden řádek. Moc dlouhé řádky (víc než ~60 znaků) rozděl na verše podle rýmu a smyslu.`;
+
+const cors = {
+  "Access-Control-Allow-Origin": "*",
+  "Access-Control-Allow-Headers": "authorization, x-client-info, apikey, content-type",
+  "Access-Control-Allow-Methods": "POST, OPTIONS",
+};
+const json = (body: unknown, status = 200) =>
+  new Response(JSON.stringify(body), { status, headers: { ...cors, "Content-Type": "application/json" } });
+
+Deno.serve(async (req: Request) => {
+  if (req.method === "OPTIONS") return new Response("ok", { headers: cors });
+  if (req.method !== "POST") return json({ error: "Jen POST." }, 405);
+
+  // jen přihlášení (ne anonymní host)
+  const auth = req.headers.get("Authorization") || "";
+  const sb = createClient(Deno.env.get("SUPABASE_URL")!, Deno.env.get("SUPABASE_ANON_KEY")!, {
+    global: { headers: { Authorization: auth } },
+  });
+  const { data: u } = await sb.auth.getUser();
+  if (!u?.user || u.user.is_anonymous) return json({ error: "Nejdřív se přihlas." }, 401);
+
+  const key = Deno.env.get("ANTHROPIC_API_KEY");
+  if (!key) return json({ error: "AI zatím není nastavená (chybí klíč)." }, 503);
+
+  let body: { text?: string; title?: string; artist?: string };
+  try { body = await req.json(); } catch { return json({ error: "Špatný požadavek." }, 400); }
+  const text = (body.text || "").replace(/\r/g, "").trim();
+  if (!text) return json({ error: "Prázdný text." }, 400);
+  if (text.length > MAX_CHARS) return json({ error: `Text je moc dlouhý (max ${MAX_CHARS} znaků).` }, 413);
+
+  const head = [body.artist, body.title].filter(Boolean).join(" – ");
+  const client = new Anthropic({ apiKey: key });
+  try {
+    const res = await client.messages.create({
+      model: "claude-haiku-5-5",
+      max_tokens: 16000,
+      output_config: { effort: "low" },
+      system: SYSTEM,
+      messages: [{ role: "user", content: (head ? `Písnička: ${head}\n\n` : "") + "Text k převedení:\n\n" + text }],
+    });
+    if (res.stop_reason === "refusal") return json({ error: "AI tenhle text odmítla zpracovat." }, 422);
+    if (res.stop_reason === "max_tokens") return json({ error: "Text je na AI moc dlouhý." }, 413);
+    let out = "";
+    for (const b of res.content) if (b.type === "text") out += b.text;
+    out = out.replace(/^```[a-z]*\n?|\n?```$/g, "").trim();
+    if (!out) return json({ error: "AI nic nevrátila." }, 502);
+    return json({ text: out, usage: { in: res.usage.input_tokens, out: res.usage.output_tokens } });
+  } catch (e) {
+    if (e instanceof Anthropic.AuthenticationError) return json({ error: "Klíč k AI nefunguje." }, 503);
+    if (e instanceof Anthropic.RateLimitError) return json({ error: "AI je teď vytížená, zkus to za chvíli." }, 429);
+    if (e instanceof Anthropic.APIError) return json({ error: `AI hlásí chybu ${e.status}.` }, 502);
+    return json({ error: "AI se nepodařilo zavolat." }, 502);
+  }
+});
