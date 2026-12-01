@@ -923,8 +923,8 @@ function renderLibrary() {
         if (!auth.user || auth.anon) { window.KSB_SUPA.openLogin('Pro žádost o písničku se přihlas.'); return; }
         askSongRequest(e.currentTarget);
       } }, '🙋 Request a song'),
-      // přidat song může každý přihlášený – čeká pak na schválení adminem
-      h('button', { class: shared ? 'btn big' : 'btn rainbow big', onclick: addSong }, '+ Přidat song'))));
+      // přidat song zatím může jen admin (ostatní posílají Request a song)
+      (!shared || auth.admin) && h('button', { class: shared ? 'btn big' : 'btn rainbow big', onclick: addSong }, '+ Přidat song'))));
 
   if (shared && auth.user && auth.localOnly.length) {
     wrap.append(h('div', { class: 'banner' },
@@ -944,7 +944,7 @@ function renderLibrary() {
       h('h2', {}, 'Zatím tu nic není'),
       h('p', {}, shared ? 'Zatím tu nic není.' : 'Přidej první song, nebo si nahraj ukázku a zkus si, jak to funguje.'),
       h('div', { class: 'row' },
-        h('button', { class: 'btn primary big', onclick: addSong }, '+ Přidat song'),
+        (!shared || auth.admin) && h('button', { class: 'btn primary big', onclick: addSong }, '+ Přidat song'),
         !shared && h('button', { class: 'btn big', onclick: addDemo }, 'Nahrát ukázku'))));
     app.append(wrap);
     return;
@@ -1178,7 +1178,7 @@ function openSongModal(existing = null) {
     });
     text.value = st.text;
     // ✨ AI: převede text z webu / PDF / s akordy nad řádky do našeho formátu (Edge Function format-song)
-    const aiOn = !existing && hasAccount() && !!window.KSB_SUPA?.formatSong;
+    const aiOn = !existing && auth.admin && !!window.KSB_SUPA?.formatSong;
     const aiMsg = h('span', { class: 'ai-msg' });
     const aiUndo = h('button', { class: 'btn ghost small', style: st.textBefore != null ? '' : 'display:none', onclick: () => {
       st.text = st.textBefore; st.textBefore = null; text.value = st.text; aiUndo.style.display = 'none'; aiMsg.textContent = '';
@@ -1567,7 +1567,7 @@ function askJob(anchor, song, mode) {
 // ---------- kontrola textu proti nahrávce (sync.check.text z fronty) ----------
 /** kontrolu může spustit autor neschváleného songu (zatím jen admin – fronta je jen pro něj) */
 /** do fronty smí admin, nebo přihlášený autor se svým neschváleným songem (limity hlídá databáze) */
-const canJob = song => auth.mode === 'supabase' && !!window.KSB_SUPA && (auth.admin || (hasAccount() && !song.approved && canEdit(song)));
+const canJob = song => auth.mode === 'supabase' && !!window.KSB_SUPA && auth.admin;   // přidávání pro ostatní zatím vypnuté
 const canCheckText = song => canJob(song) && !song.approved;
 /** výsledek kontroly textu, jen když se text od kontroly nezměnil (jinak by čísla řádků neseděla) */
 function textCheck(song) {

@@ -402,3 +402,9 @@ alter table public.ai_calls enable row level security;
 create policy "ai_calls: přidat" on public.ai_calls for insert to authenticated with check (user_id = (select auth.uid()));
 create policy "ai_calls: číst" on public.ai_calls for select to authenticated using (user_id = (select auth.uid()) or (select is_admin()));
 grant select, insert on public.ai_calls to authenticated;
+
+-- ===== přidávání songů zase jen admin (1. 12. 2026, Bob: „zatím nepoužitelné“) =====
+alter policy "songs: přidat jako já" on public.songs
+  with check (owner = (select auth.uid()) and (select is_admin()));
+alter policy "jobs: přidat" on public.jobs
+  with check (created_by = (select auth.uid()) and status = 'queued' and error is null and stats is null and (select is_admin()));

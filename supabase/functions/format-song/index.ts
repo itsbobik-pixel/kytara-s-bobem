@@ -55,8 +55,9 @@ Deno.serve(async (req: Request) => {
   if (!text) return json({ error: "Prázdný text." }, 400);
   if (text.length > MAX_CHARS) return json({ error: `Text je moc dlouhý (max ${MAX_CHARS} znaků).` }, 413);
 
-  // limit: 30 převodů za 24 h (admin bez limitu)
+  // zatím jen admin (přidávání songů pro ostatní je vypnuté); limit 30 převodů za 24 h by platil pro ostatní
   const { data: admin } = await sb.rpc("is_admin");
+  if (!admin) return json({ error: "AI převod je zatím jen pro správce." }, 403);
   if (!admin) {
     const since = new Date(Date.now() - 86400000).toISOString();
     const { count } = await sb.from("ai_calls").select("id", { count: "exact", head: true })
