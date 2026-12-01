@@ -2027,8 +2027,34 @@ function renderSheet() {
       window.addEventListener('pointerup', up);
     };
   }
+  spreadChords(sheet);
   paintSelection();
   updateHistoryButtons();
+}
+
+/** Akord musí být vždy celý vidět: když by se překrýval s předchozím (akordy na sousedních písmenkách),
+ *  odsuň písmenko s dalším akordem (jen zobrazení, data se nemění). */
+function spreadChords(root) {
+  if (!root) return;
+  const lines = [...root.querySelectorAll('.line:not(.instr)')];
+  const sets = lines.map(l => [...l.querySelectorAll(':scope > .c > .chord')]).filter(cs => cs.length > 1);
+  for (const cs of sets) for (const c of cs) c.parentElement.style.marginLeft = '';
+  for (const cs of sets) {
+    let prev = null;
+    for (const c of cs) {
+      let r = c.getBoundingClientRect();
+      if (prev && Math.abs(r.top - prev.top) < 4) {
+        const need = prev.right + 3 - r.left;
+        if (need > 0.5) { c.parentElement.style.marginLeft = need + 'px'; r = c.getBoundingClientRect(); }
+      }
+      prev = r;
+    }
+  }
+}
+{
+  let t = 0;
+  window.addEventListener('resize', () => { clearTimeout(t); t = setTimeout(() => spreadChords($('#sheet')), 150); });
+  document.fonts?.ready.then(() => spreadChords($('#sheet')));
 }
 
 // ---------- mutace ----------
