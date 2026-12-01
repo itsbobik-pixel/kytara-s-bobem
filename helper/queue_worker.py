@@ -25,7 +25,7 @@ HELPER = Path(__file__).resolve().parent
 ROOT = HELPER.parent
 SECRETS = HELPER / "secrets.json"
 STEMS_DIR = HELPER / "tmp" / "stems"
-POLL = 20
+POLL = 10
 
 
 def fill_missing_chords(lines):
@@ -147,7 +147,7 @@ class Queue:
         self.rest("PATCH", f"jobs?id=eq.{jid}", fields)
 
     def claim(self):
-        rows = self.rest("GET", "jobs?status=eq.queued&order=created_at.asc&limit=1&select=id,song_id,yt")
+        rows = self.rest("GET", "jobs?status=eq.queued&order=created_at.asc&limit=1&select=id,song_id,yt,kind")
         if not rows:
             return None
         job = rows[0]
@@ -156,7 +156,31 @@ class Queue:
                         {"status": "working"}, prefer="return=representation")
         return job if got else None
 
+    def process_chords(self, job):
+        """jen kontrola akordů proti stopám, které už pomocník má (bez RunPodu, pár sekund)"""
+        jid, sid = job["id"], job["song_id"]
+        print(f"✓  úloha {jid[:8]}: kontrola akordů, song {sid}")
+        cur = self.rest("GET", f"songs?id=eq.{sid}&select=data")
+        if not cur:
+            raise RuntimeError("Písnička už neexistuje.")
+        cur = cur[0]["data"]
+        sync, lines = cur.get("sync") or {}, cur.get("lines") or []
+        inst = STEMS_DIR / sid / "no_vocals.mp3"
+        if not sync.get("beats") or not inst.exists():
+            raise RuntimeError("Chybí nahrávka – nejdřív Zkontrolovat text.")
+        if len(sync.get("lines") or []) != len(lines):
+            raise RuntimeError("Text se od kontroly změnil – nejdřív znovu Zkontrolovat text.")
+        from refine_chords import check as refine_chords
+        cur["sync"], ri = refine_chords(lines, sync, str(inst))
+        self.rest("PATCH", f"songs?id=eq.{sid}", {"data": cur})
+        (STEMS_DIR / sid / "sync.json").write_text(json.dumps(cur["sync"], ensure_ascii=False), encoding="utf-8")
+        stats = {k: ri[k] for k in ("chords", "offsetMs", "moved", "warn", "avgShiftMs")}
+        self.set_job(jid, status="done", stats=stats)
+        print(f"   ✓ akordy: posun {ri['offsetMs']} ms, dorovnáno {ri['moved']}/{ri['chords']}, podezřelé {ri['warn']}")
+
     def process(self, job):
+        if job.get("kind") == "chords":
+            return self.process_chords(job)
         jid, sid, yt = job["id"], job["song_id"], job["yt"]
         print(f"⏱  úloha {jid[:8]}: song {sid}, YouTube {yt}")
         rows = self.rest("GET", f"songs?id=eq.{sid}&select=data")
@@ -270,6 +294,17 @@ class Queue:
                         print("   § části z nahrávky:", " ".join(f"{a}@{t:.0f}" for a, t in pinfo))
             except Exception as ex:  # noqa: BLE001
                 print("   § části z nahrávky selhaly:", ex)
+            # kontrola textu pro web: které řádky v nahrávce nejsou / co zpívá navíc (sync.check.text)
+            try:
+                from diagnose_text import text_report
+                tr = text_report(cur.get("lines") or [], (out.get("stats") or {}).get("transcript") or "")
+                if tr:
+                    cur["sync"].setdefault("check", {"v": 1})["text"] = tr
+                    sync = cur["sync"]
+                    self.rest("PATCH", f"songs?id=eq.{sid}", {"data": cur})
+                    print(f"   ¶ kontrola textu: {tr['pct']} % slov, nesedí řádků {len(tr['bad'])}, navíc úseků {len(tr['extra'])}")
+            except Exception as ex:  # noqa: BLE001
+                print("   ¶ kontrola textu selhala:", ex)
             (dest / "sync.json").write_text(json.dumps(sync, ensure_ascii=False), encoding="utf-8")
             # přepis zpěvu (WhisperX) + statistiky – jen lokálně, pro diagnostiku nesedícího textu
             (dest / "stats.json").write_text(json.dumps(out.get("stats") or {}, ensure_ascii=False), encoding="utf-8")

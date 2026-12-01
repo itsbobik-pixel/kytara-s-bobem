@@ -213,8 +213,12 @@ def check(lines, sync, inst_path, x=None):
     if glob and new_sync.get('beats'):
         # mřížka dob se posune stejně – přicvakávání v editoru pak sedí na údery
         new_sync['beats'] = [round(b + glob, 3) for b in new_sync['beats']]
-    warn = [[o['li'], o['pos'], o['sug']] for o in out if o['warn']]
-    new_sync['check'] = {'v': 1, 'offset': glob, 'moved': moved, 'warn': warn}
+    # akordy, které člověk odklikl „v pořádku“, se znovu neoznačují; kontrola textu zůstane
+    prev = sync.get('check') or {}
+    ok = [p for p in (prev.get('ok') or []) if isinstance(p, list) and len(p) >= 2]
+    oks = {(int(p[0]), int(p[1])) for p in ok}
+    warn = [[o['li'], o['pos'], o['sug']] for o in out if o['warn'] and (o['li'], o['pos']) not in oks]
+    new_sync['check'] = {**prev, 'v': 1, 'offset': glob, 'moved': moved, 'warn': warn, 'ok': ok}
     shifts = [abs(o['new'] - o['t']) for o in out if o['new'] != o['t']]
     info = {'chords': len(out), 'offsetMs': round(glob * 1000), 'moved': moved, 'warn': len(warn),
             'avgShiftMs': round(1000 * float(np.mean(shifts))) if shifts else 0, 'detail': out}

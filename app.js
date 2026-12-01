@@ -1495,30 +1495,59 @@ function askRequest(anchor, song) {
   setTimeout(() => input.focus(), 30);
 }
 
-function askJob(anchor, song) {
+function askJob(anchor, song, mode) {
+  const check = mode === 'check';
   const input = h('input', { type: 'url', placeholder: 'https://www.youtube.com/watch?v=…', value: song.sync?.yt ? 'https://youtu.be/' + song.sync.yt : '' });
   const err = h('p', { class: 'form-err', role: 'alert' });
-  const btn = h('button', { class: 'btn primary' }, 'Vytvořit');
+  const label = check ? 'Zkontrolovat' : 'Vytvořit';
+  const btn = h('button', { class: 'btn primary' }, label);
   btn.onclick = async () => {
     const id = ytIdFrom(input.value);
     if (!id) { err.textContent = 'Tohle nevypadá jako odkaz na YouTube.'; return; }
     btn.disabled = true; btn.textContent = 'Řadím do fronty…'; err.textContent = '';
     try {
+      if (check) await window.KSB_SUPA.saveNow();
       await window.KSB_SUPA.requestJob(song.id, id);
       closePopover(); render();
-      toast('⏳ Hotovo za pár minut – Play Along se objeví sám.');
+      toast(check ? '⏳ Kontroluji text – za pár minut uvidíš, co v textu nesedí.' : '⏳ Hotovo za pár minut – Play Along se objeví sám.');
     } catch (e) {
       console.warn(e);
-      btn.disabled = false; btn.textContent = 'Vytvořit';
+      btn.disabled = false; btn.textContent = label;
       err.textContent = 'Nepovedlo se zařadit do fronty. Zkus to znovu.';
     }
   };
   openPopover(anchor, h('div', { class: 'al-ytpop' },
-    h('b', {}, 'Vytvořit Play Along'),
-    h('p', { class: 'hint' }, 'Vlož odkaz na nahrávku na YouTube. Časy slov a akordů se spočítají samy, text se pak bude přebarvovat podle zpěvu.'),
+    h('b', {}, check ? 'Zkontrolovat text s nahrávkou' : 'Vytvořit Play Along'),
+    h('p', { class: 'hint' }, check
+      ? 'Vlož odkaz na nahrávku na YouTube. Porovnáme text se zpěvem a ukážeme řádky, které nesedí. Zároveň se spočítají časy pro Play Along a zkontrolují akordy.'
+      : 'Vlož odkaz na nahrávku na YouTube. Časy slov a akordů se spočítají samy, text se pak bude přebarvovat podle zpěvu.'),
     input, err,
     h('div', { class: 'modal-actions' }, h('button', { class: 'btn ghost', onclick: closePopover }, 'Zrušit'), btn)));
   setTimeout(() => input.focus(), 30);
+}
+
+// ---------- kontrola textu proti nahrávce (sync.check.text z fronty) ----------
+/** kontrolu může spustit autor neschváleného songu (zatím jen admin – fronta je jen pro něj) */
+const canCheckText = song => auth.mode === 'supabase' && !!window.KSB_SUPA && auth.admin && !song.approved && canEdit(song);
+/** výsledek kontroly textu, jen když se text od kontroly nezměnil (jinak by čísla řádků neseděla) */
+function textCheck(song) {
+  const t = song.sync?.check?.text;
+  if (!t || t.n !== song.lines.length || t.chars !== song.lines.reduce((a, l) => a + (l.text || '').length, 0)) return null;
+  return t;
+}
+function textCheckPanel(song) {
+  const t = song.sync?.check?.text;
+  if (!t) return null;
+  const cur = textCheck(song);
+  const w = song.sync.check.warn?.length || 0;
+  const good = t.pct >= 85 && !t.bad.length && !t.extra.length;
+  return h('div', { class: 'txt-check' + (good ? ' good' : '') + (cur ? '' : ' stale') },
+    h('b', {}, good ? '✓ Text sedí s nahrávkou' : 'Kontrola textu s nahrávkou'),
+    h('span', {}, ` · slova ${t.pct} %`),
+    cur && t.bad.length ? h('span', {}, ` · ${t.bad.length} ř. nesedí (červeně)`) : null,
+    cur && t.extra.length ? h('span', {}, ` · nahrávka zpívá navíc na ${t.extra.length} ${t.extra.length === 1 ? 'místě' : 'místech'}`) : null,
+    !cur ? h('span', {}, ' · text se od kontroly změnil – zkontroluj ho znovu') : null,
+    w ? h('a', { href: '#along-' + song.id, title: 'Akordy, kde kontrola slyší změnu jinde – otevři Play Along a poslechni si je' }, ` · ⚠ ${w} ${w === 1 ? 'akord' : w < 5 ? 'akordy' : 'akordů'} ke kontrole →`) : null);
 }
 
 function watchJob(song) {
@@ -1526,10 +1555,16 @@ function watchJob(song) {
   jobWatch = setInterval(async () => {
     const here = route.view === 'song' && route.id === song.id;
     if (!here) { clearInterval(jobWatch); jobWatch = 0; return; }
+    const kind = window.KSB_SUPA.jobKind(song.id);
     const st = await window.KSB_SUPA.checkJob(song.id);
     if (st === 'queued' || st === 'working') return;
     clearInterval(jobWatch); jobWatch = 0;
-    if (st === 'done') toast('🎸 Play Along je hotový!');
+    const s2 = songs.find(x => x.id === song.id) || song;
+    if (st === 'done' && kind !== 'chords' && route.mode !== 'play' && s2.sync?.check?.text) {
+      const t = s2.sync.check.text, w = s2.sync.check.warn?.length || 0;
+      toast(`✓ Kontrola hotová – text sedí z ${t.pct} %` + (t.bad.length ? `, ${t.bad.length} ř. nesedí` : '') + (w ? `, ${w} ${w === 1 ? 'akord' : w < 5 ? 'akordy' : 'akordů'} ke kontrole v Play Alongu` : ''));
+    } else if (st === 'done' && kind === 'chords') toast('✓ Kontrola akordů hotová');
+    else if (st === 'done') toast('🎸 Play Along je hotový!');
     else if (st === 'error') toast('Časy se nepodařilo spočítat. Zkus jiný odkaz nebo dej vědět adminovi.');
     render();
   }, 15000);
@@ -1562,6 +1597,11 @@ function renderEditor() {
     }, `Kapo ${song.capo}`) : null,
     after && h('span', { class: 'fac-after-hint' }, 'Akordy after: táhni akordy, kam patří v textu – čas v Play Alongu se nemění.'),
     !play && !after && h('button', { class: 'btn', onclick: () => openAudioModal(song), title: 'Poznat tóninu z MP3 nebo YouTube' }, ico('headphones'), 'Z nahrávky'),
+    !play && !after && canCheckText(song) ? (window.KSB_SUPA.jobStatus(song.id)
+      ? (watchJob(song), h('span', { class: 'btn', title: 'Pomocník stáhne nahrávku, porovná text se zpěvem a spočítá časy. Obvykle pár minut.' },
+          window.KSB_SUPA.jobKind(song.id) === 'chords' ? '⏳ Kontroluji akordy…' : '⏳ Kontroluji text…'))
+      : h('button', { class: 'btn', title: 'Porovná text se zpěvem v nahrávce (YouTube) a ukáže řádky, které nesedí. Zároveň spočítá časy pro Play Along.',
+          onclick: e => askJob(e.currentTarget, song, 'check') }, '✓ Zkontrolovat text')) : null,
     play && h('div', { class: 'tgroup', title: 'Transpozice – jen pro zobrazení, písnička se nemění' },
       h('button', { onclick: () => transpose(-1), 'aria-label': 'Transponovat dolů' }, '−'),
       h('button', {
@@ -1644,6 +1684,8 @@ function renderEditor() {
   }
 
   if (!play && !after) ed.append(renderPalette(song));
+  const tcp = !play && !after ? textCheckPanel(song) : null;
+  if (tcp) ed.append(tcp);
   const sheet = h('div', { class: 'sheet' + (play && settings.cols !== false ? ' cols' : ''), id: 'sheet' });
   ed.append(h('div', { class: 'sheet-wrap' }, sheet));
   app.append(ed);
@@ -1797,6 +1839,10 @@ function renderSheet() {
   const newBlock = () => { block = h('div', { class: 'sec-block' }); sheet.append(block); };
   // kompaktní zobrazení (jen při hraní): páry krátkých řádků, ×N u opakování, sbalený opakovaný refrén
   const plan = play && settings.compact !== false ? compactPlan(song, settings.cols === false) : null;
+  const tc = !play && !afterMode() ? textCheck(real) : null;   // kontrola textu proti nahrávce (jen když se text od té doby nezměnil)
+  const extraMark = li => (tc?.extra.filter(x => x[0] === li) || []).map(x => h('div', { class: 'txt-extra', title: 'Nahrávka tu zpívá něco, co v textu není' },
+    `↳ nahrávka tu zpívá navíc ${x[1]} slov` + (x[2] ? ` – vypadá to jako opakování ř. ${x[2][0] + 1}–${x[2][1] + 1}` : '')));
+  if (tc) sheet.append(...extraMark(-1));
 
   /** vytvoř element jednoho řádku */
   const makeLine = (line, li, extra = '') => {
@@ -1844,6 +1890,7 @@ function renderSheet() {
         h('button', { title: 'Vložit prázdný řádek pod (třeba pro intro/mezihru)', onclick: () => insertLine(li + 1) }, '+'),
         h('button', { title: 'Smazat řádek', onclick: () => deleteLine(li) }, '×')));
     }
+    if (tc && tc.bad.includes(li)) { lineEl.classList.add('txt-bad'); lineEl.title = 'Tenhle řádek v nahrávce nezní (nebo se zpívá jinak) – zkontroluj text'; }
     if (plan?.repeatEnd.has(li)) lineEl.append(h('span', { class: 'rep-badge', title: 'Opakuj' }, '×' + plan.repeatEnd.get(li)));
     return lineEl;
   };
@@ -1900,6 +1947,7 @@ function renderSheet() {
     }
     if (pendingLabel) { el.classList.add('has-label'); el.append(pendingLabel); pendingLabel = null; }
     block.append(el);
+    if (tc) block.append(...extraMark(li));
     markFirst = false;
     blockStart = false;
   });

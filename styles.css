@@ -1135,3 +1135,17 @@ li .fac-del { order: 100; }
 .al-line .chord.al-dragging { opacity: .35; }
 .chord.al-ghost { position: fixed; z-index: 1000; pointer-events: none; transform: translate(-50%, -120%) scale(1.15); box-shadow: 0 6px 18px rgba(0,0,0,.3); }
 .al-line .c.al-drop { background: color-mix(in srgb, var(--d3) 45%, transparent); border-radius: 3px; box-shadow: inset 2px 0 0 var(--ink); }
+
+/* kontrola textu proti nahrávce (editor) */
+.txt-check { margin: 0 0 10px; padding: 8px 12px; border-radius: 10px; font-size: .92rem; background: color-mix(in srgb, #ff9f1c 16%, transparent); border: 1px solid color-mix(in srgb, #ff9f1c 55%, transparent); }
+.txt-check.good { background: color-mix(in srgb, var(--d3) 18%, transparent); border-color: color-mix(in srgb, var(--d3) 60%, transparent); }
+.txt-check.stale { opacity: .75; }
+.txt-check a { color: inherit; font-weight: 600; }
+.sheet .line.txt-bad { box-shadow: inset 3px 0 0 var(--d0); }
+.sheet .line.txt-bad .c:not(.pad):not(.pre) { text-decoration: underline wavy var(--d0); text-decoration-thickness: 1.5px; text-underline-offset: 4px; }
+.txt-extra { margin: 2px 0 6px; padding: 3px 10px; font-size: .85rem; font-style: italic; color: var(--d0); border-left: 3px dashed var(--d0); }
+/* kontrola akordů v play-alongu: okénko u podezřelého akordu */
+.al-line .chord.al-warn { cursor: pointer; }
+.al-warnpop { max-width: 300px; }
+.al-warnpop .row { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
+.al-warn-btn { color: #c66a00; border-color: #ff9f1c !important; }

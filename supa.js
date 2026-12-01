@@ -189,15 +189,15 @@ window.KSB_SUPA = (() => {
 
   const fits = new Map();      // song id → % slov textu nalezených v nahrávce (poslední hotová úloha)
   async function fetchJobs() {
-    const { data, error } = await sb.from('jobs').select('song_id, status, stats, created_at')
+    const { data, error } = await sb.from('jobs').select('song_id, status, stats, created_at, kind')
       .in('status', ['queued', 'working', 'done']).order('created_at', { ascending: true });
     if (error) return;
     jobs.clear(); fits.clear();
     for (const j of data) {
       if (j.status === 'done') {
         const st = j.stats || {};
-        if (st.ours) fits.set(j.song_id, { text: Math.round(100 * st.matched / st.ours), chords: st.chordFit ?? null, shift: st.shift || 0 });
-      } else jobs.set(j.song_id, j.status);
+        if (st.ours && j.kind !== 'chords') fits.set(j.song_id, { text: Math.round(100 * st.matched / st.ours), chords: st.chordFit ?? null, shift: st.shift || 0 });
+      } else { jobs.set(j.song_id, j.status); jobKinds.set(j.song_id, j.kind); }
     }
   }
 
@@ -517,18 +517,21 @@ window.KSB_SUPA = (() => {
 
   // ---------- automatické časy (fronta) ----------
   const jobStatus = id => jobs.get(id) || null;
+  const jobKinds = new Map();   // song id → 'full' (časy + kontrola textu) / 'chords' (jen kontrola akordů)
+  const jobKind = id => jobKinds.get(id) || 'full';
   const jobFit = id => fits.get(id) ?? null;
 
   /** zařadí song do fronty: pomocník stáhne YouTube a nechá spočítat časy na RunPodu */
-  async function requestJob(id, ytId) {
+  async function requestJob(id, ytId, kind = 'full') {
     if (!auth.user) await signInAnon();
     // song musí být v databázi (nový se ukládá se zpožděním)
     schedule(0);
     for (let i = 0; i < 40 && !inDb.has(id); i++) await new Promise(r => setTimeout(r, 250));
     if (!inDb.has(id)) throw new Error('song není uložený');
-    const { error } = await sb.from('jobs').insert({ song_id: id, yt: ytId });
+    const { error } = await sb.from('jobs').insert({ song_id: id, yt: ytId, kind });
     if (error && !/duplicate|unique/i.test(error.message)) throw error;
     jobs.set(id, 'queued');
+    jobKinds.set(id, kind);
   }
 
   // ---------- žádosti o Play Along (uživatel chce časy, admin je uvidí v továrně) ----------
@@ -578,9 +581,9 @@ window.KSB_SUPA = (() => {
 
   /** zjistí, jestli je úloha hotová; když ano, načte písničku znovu (s časy) */
   async function checkJob(id) {
-    const { data } = await sb.from('jobs').select('status, error').eq('song_id', id).order('created_at', { ascending: false }).limit(1).maybeSingle();
+    const { data } = await sb.from('jobs').select('status, error, kind').eq('song_id', id).order('created_at', { ascending: false }).limit(1).maybeSingle();
     if (!data) { jobs.delete(id); return null; }
-    if (data.status === 'queued' || data.status === 'working') { jobs.set(id, data.status); return data.status; }
+    if (data.status === 'queued' || data.status === 'working') { jobs.set(id, data.status); jobKinds.set(id, data.kind); return data.status; }
     jobs.delete(id);
     if (data.status === 'done') {
       const i = songs.findIndex(x => x.id === id);
@@ -685,5 +688,5 @@ window.KSB_SUPA = (() => {
     toast(`Nahrávám ${list.length} songů do zpěvníku`);
   }
 
-  return { init, schedule, openLogin, openNameModal, logout, signInAnon, saveNotation, setFav, topFavs: () => top, playlists: () => pls, loadPlaylists, createPlaylist, updatePlaylist, deletePlaylist, accountInfo, saveName, setPassword, requestJob, checkJob, jobStatus, jobFit, requestAlong, requests, requested, allRequests, dismissRequests, requestSong, songRequests: () => songReqs, trackVisit, visitStats, dismissSongRequest, importLocal, ensureLoaded, loadAll, approve, saveNow };
+  return { init, schedule, openLogin, openNameModal, logout, signInAnon, saveNotation, setFav, topFavs: () => top, playlists: () => pls, loadPlaylists, createPlaylist, updatePlaylist, deletePlaylist, accountInfo, saveName, setPassword, requestJob, checkJob, jobStatus, jobKind, jobFit, requestAlong, requests, requested, allRequests, dismissRequests, requestSong, songRequests: () => songReqs, trackVisit, visitStats, dismissSongRequest, importLocal, ensureLoaded, loadAll, approve, saveNow };
 })();

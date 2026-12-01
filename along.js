@@ -493,6 +493,16 @@ function renderAlongBody() {
         title: 'Beta: akordy jdou chytit myší přímo v textu a pustit na správnou slabiku (čas se vezme ze zpěvu a dá na nejbližší dobu, se Shiftem přesně)',
         onclick: () => { AL.textDrag = !AL.textDrag; try { localStorage.setItem('ksb.along.textdrag', AL.textDrag ? '1' : '0'); } catch {} renderAlongBody(); },
       }, '✋ Akordy v textu β') : null,
+      editable && AL.sync && !AL.factory && warnList().length ? h('button', {
+        class: 'tbtn al-warn-btn', title: 'Akordy, u kterých kontrola v nahrávce slyší něco jinak – klik = skoč na další a poslechni si ho',
+        onclick: alNextWarn,
+      }, '⚠ ' + warnList().length + ' ke kontrole') : null,
+      editable && AL.sync && !AL.factory && canCheckChords(song) ? (window.KSB_SUPA.jobStatus(song.id)
+        ? h('span', { class: 'tbtn', title: 'Pomocník porovnává akordy s nahrávkou' }, '⏳ Kontroluji akordy…')
+        : h('button', {
+            class: 'tbtn', title: 'Porovná každý akord s nahrávkou: dorovná ho na úder a označí ty, kde změnu slyší jinde. Trvá pár vteřin.',
+            onclick: alCheckChords,
+          }, '✓ Zkontrolovat akordy')) : null,
       editable && AL.sync && auth.admin ? h('a', {
         class: 'tbtn' + (AL.factory ? ' on' : ''), href: (AL.factory ? '#along-' : '#tovarna-') + song.id,
         title: AL.factory ? 'Schovat továrnu (zpět na play-along)' : 'Továrna: časy, tempo a akordy na časové ose',
@@ -613,7 +623,11 @@ function renderAlongSheet(sheet) {
       if (c) {
         const ce = h('span', { class: 'chord ' + degClass(c.ch.root, song.key) }, chordName(c.ch, song.key));
         const wn = canEdit(current()) && chordWarn(L.li, i);
-        if (wn) { ce.classList.add('al-warn'); ce.title = wn; }
+        if (wn) {
+          ce.classList.add('al-warn'); ce.title = wn;
+          ce.dataset.wli = L.li; ce.dataset.wpos = c.pos;
+          ce.addEventListener('click', e => { e.stopPropagation(); if (Date.now() - (AL.dragEnd || 0) < 300) return; alWarnPopover(ce, L, c); });
+        }
         if (AL.textDrag && canEdit(current()) && !AL.factory) {
           ce.classList.add('al-grab');
           ce.addEventListener('pointerdown', e => alChordDrag(e, L, c, ce));
@@ -1437,6 +1451,89 @@ function chordWarn(li, pos) {
 function dropWarn(li, pos) {
   const ck = AL.sync?.check;
   if (ck?.warn) ck.warn = ck.warn.filter(x => !(x[0] === li && x[1] === pos));
+}
+
+const warnList = () => AL.sync?.check?.warn || [];
+/** kontrolu akordů může spustit autor neschváleného songu (zatím jen admin – fronta je jen pro něj) */
+const canCheckChords = song => auth.mode === 'supabase' && !!window.KSB_SUPA && auth.admin && !song.approved && !!AL.sync?.beats?.length;
+
+function alWarnPopover(anchor, L, c) {
+  const w = warnList().find(x => x[0] === L.li && x[1] === c.pos);
+  if (!w) return;
+  const song = alSong();
+  const sug = w[2];
+  const d = sug != null && c.t != null ? sug - c.t : null;
+  openPopover(anchor, h('div', { class: 'al-warnpop' },
+    h('b', {}, 'Zkontroluj akord ' + chordName(c.ch, song.key)),
+    h('p', { class: 'hint' }, d != null
+      ? `Změna akordu je v nahrávce slyšet spíš o ${Math.abs(d).toFixed(2).replace('.', ',')} s ${d > 0 ? 'později' : 'dřív'}. Poslechni si to a rozhodni.`
+      : 'Tady změnu akordu v nahrávce neslyším – možná je to jiný akord, nebo patří jinam. Poslechni si to a rozhodni.'),
+    h('div', { class: 'row' },
+      h('button', { class: 'btn', onclick: () => alJump((c.t ?? 0) - 2) }, '▶ Poslechnout'),
+      d != null ? h('button', { class: 'btn primary', title: 'Akord dostane čas, kde je změna slyšet, a přesune se nad slabiku, která se v tu chvíli zpívá', onclick: () => { closePopover(); alApplyWarn(L, c, sug); } }, 'Posunout') : null,
+      h('button', { class: 'btn', title: 'Akord je správně – varování zmizí a příští kontrola ho už neoznačí', onclick: () => { closePopover(); alOkWarn(L.li, c.pos); } }, '✓ V pořádku'))));
+}
+function alApplyWarn(L, c, t) {
+  pushSyncUndo();
+  dropWarn(L.li, c.pos);
+  const t0 = c.t;
+  shiftSync('chord', L, c, t - t0);
+  relocateChord(L, c, t);
+  commitSync();
+  renderAlongBody();
+  toast('Akord posunut', 'Zpět', () => alUndo());
+}
+function alOkWarn(li, pos) {
+  pushSyncUndo();
+  dropWarn(li, pos);
+  const ck = AL.sync.check;
+  (ck.ok || (ck.ok = [])).push([li, pos]);
+  commitSync();
+  renderAlongBody();
+  toast('Označeno jako v pořádku', 'Zpět', () => alUndo());
+}
+/** skok na další podezřelý akord (od místa, kde se zrovna hraje) */
+function alNextWarn() {
+  const items = warnList().map(w => ({ w, c: AL.model.chords.find(x => x.li === w[0] && x.pos === w[1]) }))
+    .filter(o => o.c && o.c.t != null).sort((a, b) => a.c.t - b.c.t);
+  if (!items.length) return;
+  const now = alNow();
+  const o = items.find(x => x.c.t > now + 0.5) || items[0];
+  alSeek(Math.max(0, o.c.t - 2));
+  const el = document.querySelector(`#alSheet .chord[data-wli="${o.w[0]}"][data-wpos="${o.w[1]}"]`);
+  if (!el) return;
+  el.scrollIntoView({ block: 'center', behavior: 'smooth' });
+  const L = AL.model.lines.find(x => x.li === o.w[0]);
+  setTimeout(() => alWarnPopover(el, L, o.c), 350);
+}
+/** fronta: porovnat akordy s nahrávkou (pomocník má stopy, bez RunPodu) */
+async function alCheckChords() {
+  const song = alSong(), sup = window.KSB_SUPA;
+  try {
+    await sup.saveNow();
+    await sup.requestJob(song.id, AL.sync.yt || null, 'chords');
+  } catch (e) {
+    console.warn(e);
+    toast('Kontrolu se nepovedlo spustit. Zkus to znovu.');
+    return;
+  }
+  renderAlongBody();
+  toast('⏳ Kontroluji akordy – pár vteřin, až se pomocník ozve');
+  clearInterval(AL.checkTimer);
+  const id = song.id;
+  AL.checkTimer = setInterval(async () => {
+    if (route.view !== 'along' || AL.id !== id) { clearInterval(AL.checkTimer); return; }
+    const st = await sup.checkJob(id);
+    if (st === 'queued' || st === 'working') return;
+    clearInterval(AL.checkTimer);
+    if (st === 'done') {
+      const s2 = current();
+      if (s2?.sync) { AL.sync = clone(s2.sync); AL.undo = []; AL.redo = []; rebuild(); }
+      const n = warnList().length;
+      toast(n ? `✓ Hotovo – ${n} ${n === 1 ? 'akord' : n < 5 ? 'akordy' : 'akordů'} ke kontrole (oranžový rámeček)` : '✓ Hotovo – všechny akordy sedí s nahrávkou');
+    } else toast('Kontrola akordů se nepovedla. Nejdřív v editoru Zkontroluj text, ať máme nahrávku.');
+    renderAlongBody();
+  }, 4000);
 }
 
 /** čas, kdy se zpívá znak pos řádku (před textem = dřív o půl doby za každé místo) */
