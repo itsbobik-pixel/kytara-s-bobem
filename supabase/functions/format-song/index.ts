@@ -6,6 +6,7 @@ import Anthropic from "npm:@anthropic-ai/sdk";
 import { createClient } from "npm:@supabase/supabase-js@2";
 
 const MAX_CHARS = 20000;
+const AI_PER_DAY = 30;
 
 const SYSTEM = `Převádíš text písničky s akordy do jednotného formátu pro zpěvník. Odpovíš JEN převedeným textem, bez úvodu, bez komentářů, bez \`\`\`.
 
@@ -52,6 +53,16 @@ Deno.serve(async (req: Request) => {
   const text = (body.text || "").replace(/\r/g, "").trim();
   if (!text) return json({ error: "Prázdný text." }, 400);
   if (text.length > MAX_CHARS) return json({ error: `Text je moc dlouhý (max ${MAX_CHARS} znaků).` }, 413);
+
+  // limit: 30 převodů za 24 h (admin bez limitu)
+  const { data: admin } = await sb.rpc("is_admin");
+  if (!admin) {
+    const since = new Date(Date.now() - 86400000).toISOString();
+    const { count } = await sb.from("ai_calls").select("id", { count: "exact", head: true })
+      .eq("user_id", u.user.id).gte("created_at", since);
+    if ((count ?? 0) >= AI_PER_DAY) return json({ error: `Za den můžeš AI použít nejvýš ${AI_PER_DAY}×. Zkus to zítra.` }, 429);
+  }
+  await sb.from("ai_calls").insert({ user_id: u.user.id });
 
   const head = [body.artist, body.title].filter(Boolean).join(" – ");
   const client = new Anthropic({ apiKey: key });

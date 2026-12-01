@@ -906,8 +906,8 @@ function renderLibrary() {
         if (!auth.user || auth.anon) { window.KSB_SUPA.openLogin('Pro žádost o písničku se přihlas.'); return; }
         askSongRequest(e.currentTarget);
       } }, '🙋 Request a song'),
-      // přidávat písničky může jen admin (ostatní o ně požádají)
-      (!shared || auth.admin) && h('button', { class: shared ? 'btn big' : 'btn rainbow big', onclick: addSong }, '+ Přidat song'))));
+      // přidat song může každý přihlášený – čeká pak na schválení adminem
+      h('button', { class: shared ? 'btn big' : 'btn rainbow big', onclick: addSong }, '+ Přidat song'))));
 
   if (shared && auth.user && auth.localOnly.length) {
     wrap.append(h('div', { class: 'banner' },
@@ -927,7 +927,7 @@ function renderLibrary() {
       h('h2', {}, 'Zatím tu nic není'),
       h('p', {}, shared ? 'Zatím tu nic není.' : 'Přidej první song, nebo si nahraj ukázku a zkus si, jak to funguje.'),
       h('div', { class: 'row' },
-        (!shared || auth.admin) && h('button', { class: 'btn primary big', onclick: addSong }, '+ Přidat song'),
+        h('button', { class: 'btn primary big', onclick: addSong }, '+ Přidat song'),
         !shared && h('button', { class: 'btn big', onclick: addDemo }, 'Nahrát ukázku'))));
     app.append(wrap);
     return;
@@ -1252,9 +1252,9 @@ function openSongModal(existing = null) {
     go('#song-' + song.id);
     const yt = typeof ytIdFrom === 'function' && st.audio?.yt ? ytIdFrom(st.audio.yt) : null;
     if (yt && auth.mode === 'supabase') {
-      if (auth.admin) window.KSB_SUPA.requestJob(song.id, yt)
+      if (auth.admin || hasAccount()) window.KSB_SUPA.requestJob(song.id, yt)
         .then(() => toast('⏳ Play Along se připravuje – časy dopočítá pomocník.'))
-        .catch(e => console.warn('Fronta', e));
+        .catch(e => { console.warn('Fronta', e); if (e?.code === 'P0001') toast(e.message); });
       else window.KSB_SUPA.requestAlong(song.id, yt).catch(e => console.warn('Žádost', e));
     }
   }
@@ -1467,7 +1467,7 @@ function alongButton(song) {
     watchJob(song);
     return h('span', { class: 'btn al-btn', title: 'Pomocník stáhne nahrávku a spočítá časy slov a akordů. Obvykle pár minut.' }, '⏳ Play Along se připravuje…');
   }
-  if (auth.admin) return h('button', { class: 'btn al-btn', title: 'Vlož YouTube odkaz a časy slov a akordů se spočítají samy', onclick: e => askJob(e.currentTarget, song) }, '⏱ Vytvořit Play Along');
+  if (canJob(song)) return h('button', { class: 'btn al-btn', title: 'Vlož YouTube odkaz a časy slov a akordů se spočítají samy', onclick: e => askJob(e.currentTarget, song) }, '⏱ Vytvořit Play Along');
   if (sup.requested(song.id)) return h('span', { class: 'btn al-btn', title: 'Žádost máme – Play Along přidáme, jakmile to půjde.' }, '✓ Play Along požádán');
   return h('button', { class: 'btn al-btn', title: 'Požádej o Play Along k téhle písničce – uvidíme to a přidáme ho', onclick: e => {
     if (!auth.user || auth.anon) { sup.openLogin('Pro žádost o Play Along se přihlas.'); return; }
@@ -1550,7 +1550,7 @@ function askJob(anchor, song, mode) {
     } catch (e) {
       console.warn(e);
       btn.disabled = false; btn.textContent = label;
-      err.textContent = 'Nepovedlo se zařadit do fronty. Zkus to znovu.';
+      err.textContent = e?.code === 'P0001' ? e.message : 'Nepovedlo se zařadit do fronty. Zkus to znovu.';
     }
   };
   openPopover(anchor, h('div', { class: 'al-ytpop' },
@@ -1565,7 +1565,9 @@ function askJob(anchor, song, mode) {
 
 // ---------- kontrola textu proti nahrávce (sync.check.text z fronty) ----------
 /** kontrolu může spustit autor neschváleného songu (zatím jen admin – fronta je jen pro něj) */
-const canCheckText = song => auth.mode === 'supabase' && !!window.KSB_SUPA && auth.admin && !song.approved && canEdit(song);
+/** do fronty smí admin, nebo přihlášený autor se svým neschváleným songem (limity hlídá databáze) */
+const canJob = song => auth.mode === 'supabase' && !!window.KSB_SUPA && (auth.admin || (hasAccount() && !song.approved && canEdit(song)));
+const canCheckText = song => canJob(song) && !song.approved;
 /** výsledek kontroly textu, jen když se text od kontroly nezměnil (jinak by čísla řádků neseděla) */
 function textCheck(song) {
   const t = song.sync?.check?.text;

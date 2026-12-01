@@ -340,3 +340,65 @@ begin
 end $$;
 revoke all on function public.visit_stats(int) from public;
 grant execute on function public.visit_stats(int) to authenticated;
+
+-- ---------- přidávání songů pro přihlášené (1. 12. 2026) ----------
+drop policy if exists "songs: přidat jako já" on public.songs;
+create policy "songs: přidat jako já" on public.songs for insert to authenticated
+  with check (owner = (select auth.uid())
+    and ((select is_admin()) or not coalesce(((select auth.jwt()) ->> 'is_anonymous')::boolean, false)));
+
+create or replace function public.songs_limits() returns trigger
+language plpgsql security definer set search_path = public as $$
+declare n int;
+begin
+  if public.is_admin() or coalesce(auth.role(), '') = 'service_role' or new.owner is null then return new; end if;
+  if pg_column_size(new.data) > 300000 then
+    raise exception 'Song je moc velký.' using errcode = 'P0001';
+  end if;
+  if tg_op = 'INSERT' then
+    select count(*) into n from songs where owner = new.owner and created_at > now() - interval '24 hours';
+    if n >= 10 then raise exception 'Za den můžeš přidat nejvýš 10 songů.' using errcode = 'P0001'; end if;
+    select count(*) into n from songs where owner = new.owner and not approved;
+    if n >= 30 then raise exception 'Máš 30 songů, které čekají na schválení. Počkej, až je admin projde.' using errcode = 'P0001'; end if;
+  end if;
+  return new;
+end $$;
+drop trigger if exists songs_limits on public.songs;
+create trigger songs_limits before insert or update on public.songs for each row execute function public.songs_limits();
+
+drop policy if exists "jobs: přidat" on public.jobs;
+create policy "jobs: přidat" on public.jobs for insert to authenticated
+  with check (created_by = (select auth.uid()) and status = 'queued' and error is null and stats is null
+    and ((select is_admin()) or (
+      not coalesce(((select auth.jwt()) ->> 'is_anonymous')::boolean, false)
+      and exists (select 1 from songs s where s.id = jobs.song_id and s.owner = (select auth.uid()) and not s.approved))));
+grant insert (kind) on public.jobs to authenticated;
+
+create or replace function public.jobs_limits() returns trigger
+language plpgsql security definer set search_path = public as $$
+declare n int;
+begin
+  if public.is_admin() then return new; end if;
+  select count(*) into n from jobs where created_by = new.created_by and kind = new.kind and created_at > now() - interval '24 hours';
+  if new.kind = 'full' and n >= 5 then
+    raise exception 'Za den můžeš nechat připravit nejvýš 5 Play Alongů.' using errcode = 'P0001';
+  end if;
+  if new.kind = 'chords' and n >= 30 then
+    raise exception 'Za den můžeš nechat zkontrolovat nejvýš 30 písniček.' using errcode = 'P0001';
+  end if;
+  return new;
+end $$;
+drop trigger if exists jobs_limits on public.jobs;
+create trigger jobs_limits before insert on public.jobs for each row execute function public.jobs_limits();
+
+-- AI převod textu (Edge Function format-song): počítadlo, limit 30 / 24 h
+create table if not exists public.ai_calls (
+  id bigint generated always as identity primary key,
+  user_id uuid not null default auth.uid() references auth.users(id) on delete cascade,
+  created_at timestamptz not null default now()
+);
+create index if not exists ai_calls_user_idx on public.ai_calls (user_id, created_at);
+alter table public.ai_calls enable row level security;
+create policy "ai_calls: přidat" on public.ai_calls for insert to authenticated with check (user_id = (select auth.uid()));
+create policy "ai_calls: číst" on public.ai_calls for select to authenticated using (user_id = (select auth.uid()) or (select is_admin()));
+grant select, insert on public.ai_calls to authenticated;

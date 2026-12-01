@@ -1455,7 +1455,7 @@ function dropWarn(li, pos) {
 
 const warnList = () => AL.sync?.check?.warn || [];
 /** kontrolu akordů může spustit autor neschváleného songu (zatím jen admin – fronta je jen pro něj) */
-const canCheckChords = song => auth.mode === 'supabase' && !!window.KSB_SUPA && auth.admin && !song.approved && !!AL.sync?.beats?.length;
+const canCheckChords = song => canJob(song) && !song.approved && !!AL.sync?.beats?.length;
 
 function alWarnPopover(anchor, L, c) {
   const w = warnList().find(x => x[0] === L.li && x[1] === c.pos);
@@ -1514,7 +1514,7 @@ async function alCheckChords() {
     await sup.requestJob(song.id, AL.sync.yt || null, 'chords');
   } catch (e) {
     console.warn(e);
-    toast('Kontrolu se nepovedlo spustit. Zkus to znovu.');
+    toast(e?.code === 'P0001' ? e.message : 'Kontrolu se nepovedlo spustit. Zkus to znovu.');
     return;
   }
   renderAlongBody();

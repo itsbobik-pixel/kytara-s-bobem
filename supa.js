@@ -12,6 +12,7 @@ window.KSB_SUPA = (() => {
     auth: { flowType: 'pkce', detectSessionInUrl: true, persistSession: true },
   });
 
+  const limitSaid = new Set();   // songy, u kterých už zaznělo hlášení o limitu
   const synced = new Map();   // id → JSON uloženého stavu (jen NAČTENÉ songy, které smím upravit)
   const inDb = new Set();     // id songů, které už v databázi existují
   const editable = new Set(); // id songů v databázi, které smím upravit/smazat (i nenačtené)
@@ -283,7 +284,12 @@ window.KSB_SUPA = (() => {
             if (!s.approved) toast(auth.admin ? 'Song je uložený v továrně – zveřejníš ho tam schválením.' : 'Song je uložený. Ostatní ho uvidí, až ho admin schválí.');
           }
         }
-        if (res.error) { failed = true; console.warn('Uložení selhalo', s.id, res.error.message); continue; }
+        if (res.error) {
+          failed = true; console.warn('Uložení selhalo', s.id, res.error.message);
+          // limit z databáze (moc songů za den…) – říct jednou, song zůstane v prohlížeči
+          if (res.error.code === 'P0001' && !limitSaid.has(s.id)) { limitSaid.add(s.id); toast(res.error.message); }
+          continue;
+        }
         synced.set(s.id, json);
       }
       // smazané: písničky v databázi, které smím upravit, ale v seznamu už nejsou (i nenačtené)
