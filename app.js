@@ -37,6 +37,8 @@ const ICONS = {
   pencil: '<path d="M4 20l4.5-1 10-10a2.1 2.1 0 0 0-3-3l-10 10z"/><path d="M14 7l3 3"/>',
   trash: '<path d="M4 7h16"/><path d="M9 7V4.8A.8.8 0 0 1 9.8 4h4.4a.8.8 0 0 1 .8.8V7"/><path d="M6.5 7l1 12.2A2 2 0 0 0 9.5 21h5a2 2 0 0 0 2-1.8L17.5 7"/><path d="M10 11v6M14 11v6"/>',
   guitar: '<path d="M13.6 10.4 20.2 3.8"/><path d="M18.6 2.2l3.2 3.2"/><path d="M10.4 8.6c-1.6-.7-3.6-.2-4.6 1.1-.7.9-.9 2-.6 2.9-1.6.2-2.9 1.6-3 3.3-.2 2.5 1.9 4.7 4.4 4.6 1.8-.1 3.1-1.4 3.3-3 .9.3 2 .1 2.9-.6 1.3-1 1.8-3 1.1-4.6z"/><circle cx="8.2" cy="15.8" r="1.5"/><path d="M11.4 12.6l1.6-1.6"/>',
+  target: '<circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="5"/><circle cx="12" cy="12" r="1.3" fill="currentColor"/>',
+  sparkle: '<path d="M10 3.5l1.6 4.4a3 3 0 0 0 1.8 1.8L17.8 11.3l-4.4 1.6a3 3 0 0 0-1.8 1.8L10 19.1l-1.6-4.4a3 3 0 0 0-1.8-1.8L2.2 11.3l4.4-1.6a3 3 0 0 0 1.8-1.8z"/><path d="M18.5 2.5v4M16.5 4.5h4"/>',
   chords: '<rect x="5" y="3" width="14" height="18" rx="2"/><path d="M5 8h14M5 13h14M9.7 3v18M14.3 3v18"/><circle cx="9.7" cy="10.5" r="1.5" fill="currentColor" stroke="none"/><circle cx="14.3" cy="15.5" r="1.5" fill="currentColor" stroke="none"/>',
 };
 /** ikona jako <span> s SVG (obsah je pevný, ne od uživatele) */
@@ -1223,23 +1225,23 @@ function openSongModal(existing = null) {
       h('h2', {}, 'Vyber tóninu'),
       h('p', { class: 'sub' }, 'Krok 2 ze 2 — podle tóniny ti připravím akordy na přetahování.'),
       st.guess
-        ? h('div', { class: 'guess' }, h('span', { style: 'font-size:30px' }, '🎯'),
+        ? h('div', { class: 'guess' }, h('span', { class: 'guess-ico' }, ico('target')),
             h('div', {}, h('div', { style: 'font-size:13px;color:var(--muted);font-weight:600' }, `Našel jsem ${found} akordů${secs ? ` a ${secs} částí` : ''}. Odhaduju:`),
               h('div', { class: 'big' }, keyBoth(st.guess))))
-        : h('div', { class: 'guess' }, h('span', { style: 'font-size:30px' }, '🎸'),
+        : h('div', { class: 'guess' }, h('span', { class: 'guess-ico' }, ico('guitar')),
             h('div', {}, h('div', { style: 'font-weight:700' }, 'Text je bez akordů – vyber, v čem chceš hrát.'),
               h('div', { style: 'font-size:13px;color:var(--muted)' }, `${secs ? `Našel jsem ${secs} částí.` : ''}`))),
       audioPanel(st.audio || (st.audio = {}), (k, capo) => { st.key = k.root; st.minor = k.minor; st.capo = capo || 0; step2(); },
         title => { if (!st.title.trim()) st.title = title; }),
       keyPicker(key, k => { st.key = k.root; st.minor = k.minor; st.capo = 0; step2(); }),
-      st.capo ? h('p', { class: 'capo-note' }, `🎸 Hraješ s kapodastrem na ${st.capo}. pražci (zní to v ${keyName(transposeKey(key, st.capo))}).`) : null,
+      st.capo ? h('p', { class: 'capo-note' }, ico('guitar'), ` Hraješ s kapodastrem na ${st.capo}. pražci (zní to v ${keyName(transposeKey(key, st.capo))}).`) : null,
       h('div', { class: 'key-preview' },
         h('div', { class: 'lbl' }, `Akordy v ${keyBoth(key)}:`),
         h('div', { class: 'chips' }, paletteFor(key).main.map(c =>
           h('span', { class: 'chip static ' + degClass(c.root, key) }, chordName(c, key), h('small', {}, c.roman))))),
       h('div', { class: 'modal-actions' },
         h('button', { class: 'btn ghost', onclick: () => { st.step = 1; step1(); } }, '← Zpět'),
-        h('button', { class: 'btn rainbow', onclick: create }, 'Vytvořit song ✨')));
+        h('button', { class: 'btn rainbow', onclick: create }, 'Vytvořit song ', ico('sparkle'))));
   }
 
   function create() {
@@ -1288,7 +1290,7 @@ function applyTextEdit(song, st) {
 }
 
 // =========================================================
-//  TÓNINA Z NAHRÁVKY (MP3 / YouTube přes lokálního pomocníka)
+//  TÓNINA Z NAHRÁVKY (YouTube přes lokálního pomocníka)
 // =========================================================
 const HELPER = 'http://127.0.0.1:5174';
 const EASY = { major: [7, 2, 0, 9, 4], minor: [4, 9, 2] };   // G D C A E · Em Am Dm
@@ -1337,27 +1339,18 @@ function audioPanel(state, onPick, onTitle) {
     try {
       setStatus(label);
       const buf = await getBuffer();
-      setStatus('🎧 Poslouchám…');
-      const res = await KeyDetect.analyze(buf, p => setStatus(`🎧 Poslouchám… ${Math.round(p * 100)} %`));
+      setStatus('Poslouchám…');
+      const res = await KeyDetect.analyze(buf, p => setStatus(`Poslouchám… ${Math.round(p * 100)} %`));
       state.results = res.keys.map(k => ({ key: k.key, pct: k.pct }));
       state.tuning = res.tuningCents;
       setStatus(`Hotovo · nahrávka ${fmtTime(res.duration)}${Math.abs(res.tuningCents) > 25 ? ` · ladění ${res.tuningCents > 0 ? '+' : ''}${res.tuningCents} centů` : ''}`);
       drawResults();
     } catch (e) {
-      setStatus(e?.userMessage || 'Tuhle nahrávku se nepodařilo přečíst. Zkus jiný soubor (mp3, m4a, wav).', true);
+      setStatus(e?.userMessage || 'Tuhle nahrávku se nepodařilo přečíst. Zkus jiný odkaz.', true);
     } finally { setBusy(false); }
   }
 
-  const fileIn = h('input', { type: 'file', accept: 'audio/*,.mp3,.m4a,.wav,.ogg,.flac,.webm', hidden: true });
-  fileIn.onchange = () => {
-    const f = fileIn.files[0];
-    if (!f) return;
-    state.source = f.name;
-    if (onTitle) onTitle(f.name.replace(/\.[^.]+$/, '').replace(/[_]+/g, ' '));
-    run(() => f.arrayBuffer(), `Načítám ${f.name}…`);
-  };
-
-  const ytIn = h('input', { type: 'url', class: 'yt-input', placeholder: 'nebo vlož YouTube odkaz…', value: state.yt || '', oninput: e => (state.yt = e.target.value) });
+  const ytIn = h('input', { type: 'url', class: 'yt-input', placeholder: 'vlož YouTube odkaz…', value: state.yt || '', oninput: e => (state.yt = e.target.value) });
   const ytForm = h('form', {
     class: 'yt-form',
     onsubmit: async e => {
@@ -1365,9 +1358,10 @@ function audioPanel(state, onPick, onTitle) {
       const url = ytIn.value.trim();
       if (!/^https?:\/\/(www\.|m\.|music\.)?(youtube\.com|youtu\.be)\//i.test(url)) { setStatus('Tohle nevypadá jako odkaz na YouTube.', true); return; }
       if (!(await helperAlive())) {
-        setStatus(location.protocol === 'https:'
-          ? 'Pomocník nereaguje. Spusť „spustit-pomocnika.bat“ a až se prohlížeč zeptá na přístup k místní síti, povol ho. Případně otevři appku na http://127.0.0.1:5174/.'
-          : 'YouTube potřebuje pomocníka na tvém počítači: spusť „spustit-pomocnika.bat“ a zkus to znovu.', true);
+        // tóninu z YouTube umí jen pomocník na počítači (ostatní ho nemají) → nehlásit jako chybu
+        setStatus(onTitle
+          ? 'Tóninu vyber ručně. Odkaz si pamatuju – Play Along ji pak podle nahrávky ověří sám.'
+          : 'Tóninu z YouTube teď nejde poznat (pomocník na počítači nereaguje). Vyber ji ručně.');
         return;
       }
       run(async () => {
@@ -1379,9 +1373,9 @@ function audioPanel(state, onPick, onTitle) {
         }
         const title = decodeURIComponent(r.headers.get('X-Title') || '');
         if (title && onTitle) onTitle(title);
-        setStatus('⬇ Staženo, připravuju…');
+        setStatus('Staženo, připravuju…');
         return r.arrayBuffer();
-      }, '⬇ Stahuju zvuk z YouTube…');
+      }, 'Stahuju zvuk z YouTube…');
     },
   }, ytIn, h('button', { class: 'btn', type: 'submit' }, 'Poznat'));
 
@@ -1398,27 +1392,15 @@ function audioPanel(state, onPick, onTitle) {
         tip && h('button', {
           class: 'res-capo', onclick: () => onPick(tip.shape, tip.capo),
           title: `Hraj tvary z ${keyName(tip.shape)} s kapodastrem`,
-        }, `🎸 kapo ${tip.capo} → ${keyShort(tip.shape)}`)));
+        }, ico('guitar'), ` kapo ${tip.capo} → ${keyShort(tip.shape)}`)));
     });
   }
 
-  // přetažení souboru na panel
-  box.addEventListener('dragover', e => { e.preventDefault(); box.classList.add('over'); });
-  box.addEventListener('dragleave', () => box.classList.remove('over'));
-  box.addEventListener('drop', e => {
-    e.preventDefault(); box.classList.remove('over');
-    const f = [...(e.dataTransfer?.files || [])].find(f => f.type.startsWith('audio') || /\.(mp3|m4a|wav|ogg|flac|webm)$/i.test(f.name));
-    if (f) { const dt = new DataTransfer(); dt.items.add(f); fileIn.files = dt.files; fileIn.onchange(); }
-  });
-
   box.append(
     h('div', { class: 'audio-head' },
-      h('b', {}, '🎧 Poznat tóninu z nahrávky'),
-      h('span', {}, 'Soubor zůstane jen u tebe, nikam se neposílá.')),
-    h('div', { class: 'audio-row' },
-      h('button', { class: 'btn primary', type: 'button', onclick: () => fileIn.click() }, '⬆ Nahrát MP3'),
-      ytForm),
-    fileIn, status, results);
+      h('b', {}, ico('headphones'), ' Tónina z YouTube')),
+    h('div', { class: 'audio-row' }, ytForm),
+    status, results);
   drawResults();
   return box;
 }
@@ -1430,7 +1412,7 @@ function openAudioModal(song) {
   const back = h('div', { class: 'modal-back', onpointerdown: e => { if (e.target === back) closeModal(); } });
   const modal = h('div', { class: 'modal', role: 'dialog', 'aria-modal': 'true' },
     h('h2', {}, 'Tónina z nahrávky'),
-    h('p', { class: 'sub' }, 'Nahraj písničku nebo vlož YouTube odkaz. Vybraná tónina změní nabídku akordů.'),
+    h('p', { class: 'sub' }, 'Vlož YouTube odkaz. Vybraná tónina změní nabídku akordů.'),
     audioPanel(state, (k, capo) => {
       pushUndo(song);
       song.key = k; song.baseKey = null; song.capo = capo || 0;
@@ -1443,22 +1425,18 @@ function openAudioModal(song) {
   root.append(back);
 }
 
-/** mřížka 12 tónin + přepínač dur/moll */
+/** mřížka 12 tónin – tlačítko je dvojice „G / Em“ (stejné akordy), dur/moll se zachová */
 function keyPicker(key, onPick) {
-  const box = h('div');
-  const seg = h('div', { class: 'seg' },
-    h('button', { class: !key.minor ? 'on' : '', onclick: () => onPick({ root: key.root, minor: false }) }, 'Dur'),
-    h('button', { class: key.minor ? 'on' : '', onclick: () => onPick({ root: key.root, minor: true }) }, 'Moll'));
   const grid = h('div', { class: 'key-grid' });
+  const cur = key.minor ? mod(key.root + 3) : key.root;   // dur tónina dvojice
   for (let r = 0; r < 12; r++) {
-    const k = { root: r, minor: key.minor };
+    const maj = { root: r, minor: false };
     grid.append(h('button', {
-      class: 'key-btn' + (isRecommended(k) ? ' rec' : '') + (r === key.root ? ' on' : ''),
-      onclick: () => onPick(k),
-    }, keyShort(k), h('small', { class: 'rel' }, keyShort(relKey(k)))));
+      class: 'key-btn' + (r === cur ? ' on' : ''),
+      onclick: () => onPick(key.minor ? relKey(maj) : maj),
+    }, keyShort(maj), h('small', { class: 'rel' }, keyShort(relKey(maj)))));
   }
-  box.append(seg, grid);
-  return box;
+  return grid;
 }
 
 // =========================================================

@@ -1152,3 +1152,8 @@ li .fac-del { order: 100; }
 /* ✨ AI v okně Přidat song */
 .ai-row { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: -4px 0 10px; }
 .ai-row .ai-msg { font-size: .88rem; color: var(--muted); }
+
+/* tónina: vlastní ikony místo emoji */
+.guess-ico { display: inline-flex; font-size: 30px; color: var(--d5); flex: none; }
+.audio-head b { display: inline-flex; align-items: center; gap: 6px; }
+.res-capo .ico, .capo-note .ico { vertical-align: -3px; }
